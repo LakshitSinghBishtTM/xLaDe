@@ -1,10 +1,9 @@
-import json
 import os
 import time
 import tomllib
 
 from xlade.cli.exitcodes import ExitCode
-from xlade.core import environment, lean, runs
+from xlade.core import environment, lean, metrics, runs
 
 SEP = "-" * 100
 
@@ -137,28 +136,15 @@ def _write_record(exp_id, mode, timestamp, config, status, snapshot, rebuilt_fro
 
 
 def _write_metrics(exp_id, mode, lean_toolchain, timestamp, config, status, run_id=None):
-    metrics_path = os.path.join(".xlade", "metrics.json")
-
-    existing = []
-    if os.path.exists(metrics_path):
-        try:
-            with open(metrics_path, "r") as f:
-                existing = json.load(f)
-        except json.JSONDecodeError, IOError:
-            existing = []
-
-    entry = {
-        "experiment_id": exp_id,
-        "experiment_name": config.get("name", exp_id),
-        "type": config.get("type", "unknown"),
-        "mode": mode,
-        "lean_toolchain": lean_toolchain,
-        "timestamp": timestamp,
-        "status": status,
-        "run_id": run_id,
-    }
-
-    existing.append(entry)
-
-    with open(metrics_path, "w") as f:
-        json.dump(existing, f, indent=2)
+    metrics.append(
+        {
+            "experiment_id": exp_id,
+            "experiment_name": config.get("name", exp_id),
+            "type": config.get("type", "unknown"),
+            "mode": mode,
+            "lean_toolchain": lean_toolchain,
+            "timestamp": timestamp,
+            "status": status,
+            "run_id": run_id,
+        }
+    )

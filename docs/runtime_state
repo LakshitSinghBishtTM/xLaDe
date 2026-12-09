@@ -44,6 +44,11 @@ the toolchain, every dependency revision in `lake-manifest.json`, and the git
 revision of the project. `xlade rebuild <run-id>` reads it to recreate the environment.
 Records are written once and never changed.
 
+metrics.json and run records are written atomically, so a crash cannot leave
+them half-written. If metrics.json is ever unreadable as run history, xLaDe
+keeps it as `metrics.json.corrupt-<timestamp>` and starts a new history
+instead of discarding it. If it cannot be read at all, it is left untouched.
+
 To delete them, use the same command 'xlade clean' from CLI.
 
 ---

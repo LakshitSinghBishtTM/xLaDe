@@ -16,6 +16,8 @@ import os
 import re
 import time
 
+from xlade.core import atomic
+
 RUNS_DIR = os.path.join(".xlade", "runs")
 SCHEMA = 1
 
@@ -44,12 +46,7 @@ def new_run_id() -> str:
 def save(record: dict) -> None:
     """Write a record atomically. Raises OSError if it cannot be written."""
     os.makedirs(RUNS_DIR, exist_ok=True)
-    path = _path(record["run_id"])
-    tmp = f"{path}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"schema": SCHEMA, **record}, f, indent=2)
-        f.write("\n")
-    os.replace(tmp, path)
+    atomic.write_text(_path(record["run_id"]), json.dumps({"schema": SCHEMA, **record}, indent=2) + "\n")
 
 
 def load(run_id: str) -> dict | None:

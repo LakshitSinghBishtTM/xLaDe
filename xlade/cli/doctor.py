@@ -108,12 +108,14 @@ def _check_state():
     try:
         with open(metrics_path) as f:
             data = json.load(f)
-    except json.JSONDecodeError, OSError:
+        if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
+            raise ValueError("not a list of runs")
+    except ValueError, OSError:
         _row(
             "runs",
             "error",
             "metrics.json is corrupted",
-            ["Delete .xlade/metrics.json to reset run history."],
+            ["The next run saves it as metrics.json.corrupt-* and starts a new history."],
         )
         return issues + 1
 
