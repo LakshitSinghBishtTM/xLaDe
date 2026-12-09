@@ -1,4 +1,4 @@
-from xlade.cli import clean, doctor, init, list_experiments, mode, run
+from xlade.cli import clean, doctor, init, list_experiments, list_runs, mode, rebuild, run
 from xlade.cli.exitcodes import ExitCode
 
 
@@ -35,12 +35,14 @@ def cmd_mode(args):
 
 def cmd_list(args):
     if not args:
-        return usage("xlade list experiments")
-    if args[0] != "experiments":
-        print(f"  [error]  Unknown list target: '{args[0]}'")
-        print("           Try: xlade list experiments")
-        return ExitCode.USAGE
-    return _code(list_experiments.run())
+        return usage("xlade list <experiments|runs>")
+    if args[0] == "experiments":
+        return _code(list_experiments.run())
+    if args[0] == "runs":
+        return _code(list_runs.run())
+    print(f"  [error]  Unknown list target: '{args[0]}'")
+    print("           Try: xlade list experiments, or xlade list runs")
+    return ExitCode.USAGE
 
 
 def cmd_run(args):
@@ -50,6 +52,17 @@ def cmd_run(args):
             tip="Run 'xlade list experiments' to see available experiments.",
         )
     return _code(run.run(args[0]))
+
+
+def cmd_rebuild(args):
+    force = "--force" in args
+    ids = [a for a in args if a != "--force"]
+    if len(ids) != 1:
+        return usage(
+            "xlade rebuild <run-id> [--force]",
+            tip="Run 'xlade list runs' to see recorded runs.",
+        )
+    return _code(rebuild.run(ids[0], force=force))
 
 
 def cmd_doctor(args):
@@ -65,6 +78,7 @@ COMMANDS = {
     "mode": cmd_mode,
     "list": cmd_list,
     "run": cmd_run,
+    "rebuild": cmd_rebuild,
     "doctor": cmd_doctor,
     "clean": cmd_clean,
 }

@@ -76,6 +76,8 @@ You can run xLaDe CLI via terminal.
 xlade --help
 xlade init
 xlade run <experiment_id>
+xlade list runs
+xlade rebuild <run_id>
 ```
 
 To add an experiment or a new project, check the [`experiments`](experiments/) directory and follow the instructions carefully.

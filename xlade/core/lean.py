@@ -205,3 +205,28 @@ def lake_version(passthrough: bool = False) -> LeanResult:
     if missing is not None:
         return missing
     return _run(["lake", "--version"], passthrough=passthrough)
+
+
+def elan_toolchain_list(passthrough: bool = False) -> LeanResult:
+    """
+    Run `elan toolchain list` and return the result.
+
+    stdout will contain one installed toolchain per line in capture mode.
+    """
+    missing = _require("elan")
+    if missing is not None:
+        return missing
+    return _run(["elan", "toolchain", "list"], passthrough=passthrough)
+
+
+def elan_install_toolchain(toolchain: str, passthrough: bool = True) -> LeanResult:
+    """
+    Run `elan toolchain install <toolchain>`.
+
+    Installing a toolchain that is already present is a no-op for elan.
+    Defaults to passthrough=True so the download progress is visible.
+    """
+    missing = _require("elan")
+    if missing is not None:
+        return missing
+    return _run(["elan", "toolchain", "install", toolchain], passthrough=passthrough)

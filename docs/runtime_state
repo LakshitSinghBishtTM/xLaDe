@@ -24,18 +24,25 @@ To delete it, use the command 'xlade clean' from CLI.
 ## Local State
 
 It exists in `xLaDe/` directory as `/.xlade`
-It will have total 3 files.
+It will have total 3 files and 1 directory.
 
 - experiments.lock
 - last-run
 - metrics.json
+- runs/
 
 First two will be created automatically after initialising the project. 
-Third will be created automatically after running an experiment. 
+The rest will be created automatically after running an experiment. 
 
 experiments.lock - It records experiment activation state.
 last-run         - Contains the ID of the most recently executed experiment.
 metrics.json     - A structured JSON array appended on every `xlade run` call.
+runs/            - One JSON record per `xlade run` call, named `<run-id>.json`.
+
+A run record holds the experiment, mode and status, plus an environment snapshot:
+the toolchain, every dependency revision in `lake-manifest.json`, and the git
+revision of the project. `xlade rebuild <run-id>` reads it to recreate the environment.
+Records are written once and never changed.
 
 To delete them, use the same command 'xlade clean' from CLI.
 
@@ -49,5 +56,6 @@ To delete them, use the same command 'xlade clean' from CLI.
 | `.xlade/experiments.lock` | Experiment activation state | `xlade init` |
 | `.xlade/last-run`         | Last executed experiment ID | `xlade run`  |
 | `.xlade/metrics.json`     | Full structured run history | `xlade run`  |
+| `.xlade/runs/<run-id>.json` | Run record and environment | `xlade run`  |
 
 ---

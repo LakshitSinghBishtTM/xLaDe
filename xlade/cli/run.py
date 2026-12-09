@@ -4,7 +4,7 @@ import time
 import tomllib
 
 from xlade.cli.exitcodes import ExitCode
-from xlade.core import lean
+from xlade.core import environment, lean, runs
 
 SEP = "-" * 100
 
@@ -17,7 +17,7 @@ STATUS_EXIT_CODES = {
 }
 
 
-def run(exp_id):
+def run(exp_id, rebuilt_from=None):
     if not os.path.isdir(".xlade"):
         print("  [error]  Workspace not initialised.")
         print("           Run 'xlade init' in this project.")
@@ -59,6 +59,7 @@ def run(exp_id):
     timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
     exp_type = config.get("type", "unknown")
     entry = config.get("entry", None)
+    snapshot = environment.capture(exp_path, config)
 
     print()
     print(f"  Running experiment:  {exp_id}")
@@ -66,6 +67,11 @@ def run(exp_id):
     print(f"  Toolchain:           {lean_toolchain}")
     print(f"  Timestamp:           {timestamp}")
     print(f"  {SEP}")
+
+    mismatch = environment.declared_mismatch(snapshot)
+    if mismatch:
+        print(f"  [warn]   {mismatch}")
+        print("           The project's own lean-toolchain is what Lake will use.")
 
     status = _execute(exp_type, entry, exp_path)
 
@@ -76,7 +82,8 @@ def run(exp_id):
     with open(".xlade/last-run", "w") as f:
         f.write(exp_id + "\n")
 
-    _write_metrics(exp_id, current_mode, lean_toolchain, timestamp, config, status)
+    run_id = _write_record(exp_id, current_mode, timestamp, config, status, snapshot, rebuilt_from)
+    _write_metrics(exp_id, current_mode, lean_toolchain, timestamp, config, status, run_id)
     return STATUS_EXIT_CODES.get(status, ExitCode.FAILURE)
 
 
@@ -107,7 +114,29 @@ def _execute(exp_type, entry, exp_path):
     return "simulated"
 
 
-def _write_metrics(exp_id, mode, lean_toolchain, timestamp, config, status):
+def _write_record(exp_id, mode, timestamp, config, status, snapshot, rebuilt_from):
+    """Save the run record that `xlade rebuild` replays. Returns the run id, or None if it could not be saved."""
+    run_id = runs.new_run_id()
+    record = {
+        "run_id": run_id,
+        "experiment_id": exp_id,
+        "experiment_name": config.get("name", exp_id),
+        "type": config.get("type", "unknown"),
+        "mode": mode,
+        "timestamp": timestamp,
+        "status": status,
+        "rebuilt_from": rebuilt_from,
+        "environment": snapshot,
+    }
+    try:
+        runs.save(record)
+    except OSError as e:
+        print(f"  [warn]  Could not save run record: {e}")
+        return None
+    return run_id
+
+
+def _write_metrics(exp_id, mode, lean_toolchain, timestamp, config, status, run_id=None):
     metrics_path = os.path.join(".xlade", "metrics.json")
 
     existing = []
@@ -126,6 +155,7 @@ def _write_metrics(exp_id, mode, lean_toolchain, timestamp, config, status):
         "lean_toolchain": lean_toolchain,
         "timestamp": timestamp,
         "status": status,
+        "run_id": run_id,
     }
 
     existing.append(entry)
