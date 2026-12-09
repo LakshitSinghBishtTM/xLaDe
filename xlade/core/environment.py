@@ -240,6 +240,22 @@ def compare(recorded: dict, current: dict) -> list[str]:
     return drift
 
 
+def parse_toolchain_list(output: str) -> list[str]:
+    """
+    Toolchain names from `elan toolchain list`.
+
+    elan prints one name per line, and the line "no installed toolchains" when
+    there are none. Older versions add a suffix such as "(default)", so only
+    the first word of each line is a name.
+    """
+    names = []
+    for line in output.splitlines():
+        line = line.strip()
+        if line and not line.lower().startswith("no installed toolchains"):
+            names.append(line.split()[0])
+    return names
+
+
 def ensure_toolchain(toolchain: str) -> str:
     """
     Make sure elan has the given toolchain installed.
@@ -254,9 +270,7 @@ def ensure_toolchain(toolchain: str) -> str:
     if not listing and "not found on PATH" in listing.stderr:
         return "no-elan"
 
-    if listing:
-        installed = [line.split()[0] for line in listing.stdout.splitlines() if line.strip()]
-        if toolchain in installed:
-            return "present"
+    if listing and toolchain in parse_toolchain_list(listing.stdout):
+        return "present"
 
     return "installed" if lean.elan_install_toolchain(toolchain, passthrough=True) else "failed"

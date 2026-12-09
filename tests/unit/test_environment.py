@@ -103,3 +103,35 @@ def test_compare_reports_project_revision_change():
 def test_compare_reports_missing_project_directory():
     drift = environment.compare(_snapshot(), _snapshot(project_dir=None))
     assert drift[0].startswith("project directory not found")
+
+
+# Captured from elan 4.5.0 (2026-11-30): bare names, sorted, one per line.
+ELAN_LIST = (
+    "leanprover/lean4-nightly:nightly-2026-01-31\n"
+    "leanprover/lean4:stable\n"
+    "leanprover/lean4:v4.29.0-rc8\n"
+    "leanprover/lean4:v4.32.2\n"
+    "mylocal\n"
+)
+
+
+def test_parse_toolchain_list_reads_real_elan_output():
+    assert environment.parse_toolchain_list(ELAN_LIST) == [
+        "leanprover/lean4-nightly:nightly-2026-01-31",
+        "leanprover/lean4:stable",
+        "leanprover/lean4:v4.29.0-rc8",
+        "leanprover/lean4:v4.32.2",
+        "mylocal",
+    ]
+
+
+def test_parse_toolchain_list_empty_message_is_not_a_toolchain():
+    assert environment.parse_toolchain_list("no installed toolchains\n") == []
+
+
+def test_parse_toolchain_list_tolerates_default_suffix_and_blank_lines():
+    output = "\nleanprover/lean4:v4.29.0-rc8 (default)\nleanprover/lean4:stable (resolved from /x/lean-toolchain)\n\n"
+    assert environment.parse_toolchain_list(output) == [
+        "leanprover/lean4:v4.29.0-rc8",
+        "leanprover/lean4:stable",
+    ]
