@@ -24,6 +24,8 @@ To delete it, use the command 'xlade clean' from CLI.
 ## Local State
 
 It exists in `xLaDe/` directory as `/.xlade`
+Commands also work from subdirectories: xLaDe searches parent directories for the
+nearest initialised workspace, the way git finds a repository, and runs from its root.
 It will have total 3 files and 1 directory.
 
 - experiments.lock

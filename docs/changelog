@@ -20,6 +20,7 @@ Note that some changes may be not written here.
 ### Changed
 - `xlade run` warns when `experiment.toml` and the project's `lean-toolchain` disagree
 - Run history is written atomically, and an unusable `metrics.json` is saved as `metrics.json.corrupt-*` instead of being discarded
+- `run`, `rebuild`, `list` and `doctor` work from any subdirectory of a workspace, like git
 - Removed the `lean-core` submodule and experiment 2 deprecated
 - `xlade doctor` no longer checks for `lean-core`
 

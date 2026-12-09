@@ -1,5 +1,6 @@
 from xlade.cli import clean, doctor, init, list_experiments, list_runs, mode, rebuild, run
 from xlade.cli.exitcodes import ExitCode
+from xlade.core import workspace
 
 
 def _code(result):
@@ -36,6 +37,7 @@ def cmd_mode(args):
 def cmd_list(args):
     if not args:
         return usage("xlade list <experiments|runs>")
+    workspace.enter()
     if args[0] == "experiments":
         return _code(list_experiments.run())
     if args[0] == "runs":
@@ -51,6 +53,7 @@ def cmd_run(args):
             "xlade run <experiment-id>",
             tip="Run 'xlade list experiments' to see available experiments.",
         )
+    workspace.enter()
     return _code(run.run(args[0]))
 
 
@@ -62,10 +65,12 @@ def cmd_rebuild(args):
             "xlade rebuild <run-id> [--force]",
             tip="Run 'xlade list runs' to see recorded runs.",
         )
+    workspace.enter()
     return _code(rebuild.run(ids[0], force=force))
 
 
 def cmd_doctor(args):
+    workspace.enter()
     return _code(doctor.run())
 
 
