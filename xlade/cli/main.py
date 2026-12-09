@@ -39,7 +39,9 @@ def print_help():
     init                        Initialise workspace in current directory
     mode <mode>                 Set active mode
     list experiments            Discover available experiments
+    list runs                   Show recorded runs
     run <experiment-id>         Run an experiment
+    rebuild <run-id> [--force]  Recreate the environment of a recorded run and run it again
     doctor                      Check dependencies, workspace state and run history
     clean                       Remove all xLaDe workspace state
     --version                   Show the current version

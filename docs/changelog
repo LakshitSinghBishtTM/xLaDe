@@ -9,9 +9,16 @@ Note that some changes may be not written here.
 ## [2.2.0] — 2026-12-xx
 
 ### Highlights
--
+- `xlade rebuild` recreates the environment of a recorded run
+
+### Added
+- Every run saves a record in `.xlade/runs/` with the project's toolchain, the dependency revisions from `lake-manifest.json`, and the project's git revision
+- `xlade rebuild <run-id>` checks the project against that record, installs the recorded toolchain with elan, and runs the experiment again (`--force` rebuilds despite drift)
+- `xlade list runs` shows recorded runs
+- `run_id` field in `.xlade/metrics.json`
 
 ### Changed
+- `xlade run` warns when `experiment.toml` and the project's `lean-toolchain` disagree
 - Removed the `lean-core` submodule and experiment 2 deprecated
 - `xlade doctor` no longer checks for `lean-core`
 
