@@ -1,0 +1,202 @@
+"""Argument handling in xlade.cli.commands, with the command modules replaced by recorders."""
+
+import pytest
+
+from xlade.cli import clean, commands, doctor, init, list_experiments, list_runs, mode, rebuild, run
+from xlade.cli.exitcodes import ExitCode
+from xlade.core import workspace
+
+
+@pytest.fixture
+def entered(monkeypatch):
+    """Count how often a command looks for the workspace root."""
+    calls = []
+    monkeypatch.setattr(workspace, "enter", lambda: calls.append("enter"))
+    return calls
+
+
+def stub(monkeypatch, module, result=None):
+    """Replace module.run with a recorder returning result."""
+    seen = []
+
+    def fake(*args, **kwargs):
+        seen.append((args, kwargs))
+        return result
+
+    monkeypatch.setattr(module, "run", fake)
+    return seen
+
+
+# --- exit codes ---------------------------------------------------------------------
+
+
+def test_commands_that_return_nothing_succeed():
+    assert commands._code(None) == ExitCode.OK
+
+
+def test_commands_that_return_a_code_keep_it():
+    assert commands._code(ExitCode.CONFIG) == ExitCode.CONFIG
+    assert commands._code(5) == 5
+
+
+def test_usage_prints_the_syntax_and_an_optional_tip(capsys):
+    assert commands.usage("xlade thing <x>") == ExitCode.USAGE
+    assert commands.usage("xlade thing <x>", tip="Try this.") == ExitCode.USAGE
+
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "  Usage: xlade thing <x>"
+    assert out[1] == "  Usage: xlade thing <x>"
+    assert out[2] == "  Tip:   Try this."
+
+
+# --- commands that need arguments ---------------------------------------------------
+
+
+def test_mode_without_an_argument_is_a_usage_error(monkeypatch, capsys):
+    seen = stub(monkeypatch, mode)
+    assert commands.cmd_mode([]) == ExitCode.USAGE
+    assert "xlade mode <stable|experimental|onboarding>" in capsys.readouterr().out
+    assert seen == []
+
+
+def test_mode_passes_only_the_first_argument(monkeypatch):
+    seen = stub(monkeypatch, mode, ExitCode.OK)
+    assert commands.cmd_mode(["stable", "extra"]) == ExitCode.OK
+    assert seen == [(("stable",), {})]
+
+
+def test_run_without_an_experiment_is_a_usage_error(monkeypatch, entered, capsys):
+    seen = stub(monkeypatch, run)
+    assert commands.cmd_run([]) == ExitCode.USAGE
+    assert "xlade list experiments" in capsys.readouterr().out
+    assert seen == [] and entered == []
+
+
+def test_run_passes_the_experiment_id(monkeypatch, entered):
+    seen = stub(monkeypatch, run, ExitCode.DEPENDENCY)
+    assert commands.cmd_run(["exp-001", "ignored"]) == ExitCode.DEPENDENCY
+    assert seen == [(("exp-001",), {})]
+
+
+def test_list_without_a_target_is_a_usage_error(monkeypatch, entered, capsys):
+    experiments = stub(monkeypatch, list_experiments)
+    runs = stub(monkeypatch, list_runs)
+
+    assert commands.cmd_list([]) == ExitCode.USAGE
+
+    assert "xlade list <experiments|runs>" in capsys.readouterr().out
+    assert experiments == [] and runs == [] and entered == []
+
+
+def test_list_ignores_arguments_after_the_target(monkeypatch, entered):
+    runs = stub(monkeypatch, list_runs, ExitCode.OK)
+    assert commands.cmd_list(["runs", "extra"]) == ExitCode.OK
+    assert len(runs) == 1
+
+
+def test_list_dispatches_by_target(monkeypatch, entered):
+    experiments = stub(monkeypatch, list_experiments, ExitCode.ENVIRONMENT)
+    runs = stub(monkeypatch, list_runs, ExitCode.OK)
+
+    assert commands.cmd_list(["experiments"]) == ExitCode.ENVIRONMENT
+    assert commands.cmd_list(["runs"]) == ExitCode.OK
+    assert len(experiments) == 1 and len(runs) == 1
+
+
+def test_list_rejects_an_unknown_target(monkeypatch, entered, capsys):
+    experiments = stub(monkeypatch, list_experiments)
+    runs = stub(monkeypatch, list_runs)
+
+    assert commands.cmd_list(["everything"]) == ExitCode.USAGE
+
+    assert "Unknown list target: 'everything'" in capsys.readouterr().out
+    assert experiments == [] and runs == []
+
+
+# --- rebuild's --force flag -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["20261209-031500"], ("20261209-031500", False)),
+        (["20261209-031500", "--force"], ("20261209-031500", True)),
+        (["--force", "20261209-031500"], ("20261209-031500", True)),
+    ],
+)
+def test_rebuild_reads_the_run_id_and_the_force_flag(args, expected, monkeypatch, entered):
+    seen = stub(monkeypatch, rebuild, ExitCode.OK)
+
+    assert commands.cmd_rebuild(args) == ExitCode.OK
+
+    assert seen == [((expected[0],), {"force": expected[1]})]
+
+
+@pytest.mark.parametrize("args", [[], ["--force"], ["a", "b"], ["a", "b", "--force"]])
+def test_rebuild_needs_exactly_one_run_id(args, monkeypatch, entered, capsys):
+    seen = stub(monkeypatch, rebuild)
+
+    assert commands.cmd_rebuild(args) == ExitCode.USAGE
+
+    assert "xlade rebuild <run-id> [--force]" in capsys.readouterr().out
+    assert seen == [] and entered == []
+
+
+# --- which commands look for the workspace root --------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("handler", "module", "args"),
+    [
+        (commands.cmd_run, run, ["exp"]),
+        (commands.cmd_rebuild, rebuild, ["20261209-031500"]),
+        (commands.cmd_doctor, doctor, []),
+        (commands.cmd_list, list_runs, ["runs"]),
+        (commands.cmd_list, list_experiments, ["experiments"]),
+    ],
+)
+def test_these_commands_work_from_a_subdirectory(handler, module, args, monkeypatch, entered):
+    stub(monkeypatch, module)
+    handler(args)
+    assert entered == ["enter"]
+
+
+@pytest.mark.parametrize(("handler", "module"), [(commands.cmd_init, init), (commands.cmd_clean, clean)])
+def test_init_and_clean_only_act_on_the_current_directory(handler, module, monkeypatch, entered):
+    # Walking up to a parent workspace here could initialise or delete the wrong one.
+    seen = stub(monkeypatch, module)
+    assert handler([]) == ExitCode.OK
+    assert len(seen) == 1
+    assert entered == []
+
+
+def test_doctor_result_is_returned(monkeypatch, entered):
+    stub(monkeypatch, doctor, ExitCode.ENVIRONMENT)
+    assert commands.cmd_doctor([]) == ExitCode.ENVIRONMENT
+
+
+# --- registry and easter eggs ---------------------------------------------------------
+
+
+def test_every_registered_command_is_callable_with_a_list():
+    assert set(commands.COMMANDS) == {"init", "mode", "list", "run", "rebuild", "doctor", "clean"}
+    assert all(callable(handler) for handler in commands.COMMANDS.values())
+
+
+def test_unknown_command_helper(capsys):
+    assert commands.unknown_command("x") == ExitCode.USAGE
+    out = capsys.readouterr().out
+    assert "Unknown command: 'x'" in out and "xlade --help" in out
+
+
+def test_sudo_egg_only_reacts_to_the_famous_command(capsys):
+    assert commands.egg_sudo(["rm", "-rf", "/", "--no-preserve-root"]) == ExitCode.FAILURE
+    assert "This is xLaDe, not Linux." in capsys.readouterr().out
+
+    assert commands.egg_sudo(["rm", "-rf", "/"]) == ExitCode.USAGE
+    assert commands.egg_sudo([]) == ExitCode.USAGE
+
+
+def test_ai_egg(capsys):
+    assert commands.egg_ai([]) == ExitCode.OK
+    assert "AGI mode on." in capsys.readouterr().out
