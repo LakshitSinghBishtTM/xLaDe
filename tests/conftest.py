@@ -13,15 +13,13 @@ Inside unit/ the folders mirror the source: core/, cli/ and tools/.
 
 import json
 import os
-import stat
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
-TESTS_DIR = Path(__file__).resolve().parent
-REPO_ROOT = TESTS_DIR.parent
+from tests.helpers import REPO_ROOT, TESTS_DIR, write_script
+
 LAYERS = ("unit", "integration", "system", "static")
 
 # What subprocesses see after any fake tools. Deliberately excludes ~/.elan/bin
@@ -114,16 +112,6 @@ def make_experiment(tmp_project):
         return path
 
     return make
-
-
-def write_script(path, body, executable=True):
-    """Write a bash script and return its path."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("#!/bin/bash\n" + body)
-    if executable:
-        path.chmod(path.stat().st_mode | stat.S_IEXEC)
-    return path
 
 
 # --- Fake tools ------------------------------------------------------------------
