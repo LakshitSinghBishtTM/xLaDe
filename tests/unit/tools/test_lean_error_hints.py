@@ -2,6 +2,7 @@
 
 import importlib.util
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -63,7 +64,7 @@ def test_matching_ignores_case_and_unmatched_text_gives_nothing(tool, rules):
 def test_database_is_built_from_the_schema_when_missing(tool, rules):
     assert not tool.DATABASE_PATH.exists()
     tool.explanations("type mismatch")
-    with sqlite3.connect(tool.DATABASE_PATH) as database:
+    with closing(sqlite3.connect(tool.DATABASE_PATH)) as database:
         assert database.execute("SELECT COUNT(*) FROM error_rules").fetchone() == (3,)
 
 

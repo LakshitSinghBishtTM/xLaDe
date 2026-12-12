@@ -103,7 +103,7 @@ def make_experiment(tmp_project):
             "name": directory,
             "type": type,
             "status": status,
-            "allowed_modes": list(modes),
+            "allowed_modes": None if modes is None else list(modes),
             "lean_toolchain": "leanprover/lean4:stable",
             **fields,
         }

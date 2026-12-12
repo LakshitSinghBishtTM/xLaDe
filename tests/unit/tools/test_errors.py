@@ -1,6 +1,7 @@
 """tools.errors: turning Lean diagnostics into explanations, against a small private rule database."""
 
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -42,9 +43,10 @@ def test_database_is_created_from_the_schema_on_first_use(rules):
 
 def test_an_existing_database_is_not_reinitialised(rules):
     errors.open_database().close()
-    with sqlite3.connect(rules) as database:
-        database.execute("DELETE FROM error_rules WHERE phrase = 'type mismatch'")
-        database.execute("UPDATE error_rules SET explanation = 'edited' WHERE phrase = 'unknown identifier'")
+    with closing(sqlite3.connect(rules)) as database:
+        with database:
+            database.execute("DELETE FROM error_rules WHERE phrase = 'type mismatch'")
+            database.execute("UPDATE error_rules SET explanation = 'edited' WHERE phrase = 'unknown identifier'")
 
     reopened = errors.open_database()
     rows = dict(reopened.execute("SELECT phrase, explanation FROM error_rules").fetchall())

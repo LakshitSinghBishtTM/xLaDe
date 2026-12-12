@@ -25,7 +25,7 @@ MANIFEST = {
 
 
 @pytest.fixture
-def workspace(initialized_project, isolated_home):
+def lean_workspace(initialized_project, isolated_home):
     """An initialised workspace with one script experiment wrapping a small Lake project."""
     (isolated_home / ".xlade").mkdir()
     (isolated_home / ".xlade" / "mode").write_text("experimental\n")
@@ -82,7 +82,7 @@ def _only_run_id():
 # --- recording -----------------------------------------------------------------
 
 
-def test_run_records_the_environment_from_the_project(workspace):
+def test_run_records_the_environment_from_the_project(lean_workspace):
     assert run_cli.run("exp-x") == ExitCode.OK
 
     record = runs.load(_only_run_id())
@@ -97,15 +97,15 @@ def test_run_records_the_environment_from_the_project(workspace):
     assert env["manifest"]["packages"][0]["rev"] == "a" * 40
 
 
-def test_run_links_metrics_to_its_record(workspace):
+def test_run_links_metrics_to_its_record(lean_workspace):
     run_cli.run("exp-x")
 
-    metrics = json.loads((workspace / ".xlade" / "metrics.json").read_text())
+    metrics = json.loads((lean_workspace / ".xlade" / "metrics.json").read_text())
     assert metrics[0]["run_id"] == _only_run_id()
 
 
-def test_run_uses_the_projects_toolchain_over_the_declared_one(workspace, capsys):
-    (workspace / "experiments/exp-x/proj/lean-toolchain").write_text("leanprover/lean4:v4.32.2\n")
+def test_run_uses_the_projects_toolchain_over_the_declared_one(lean_workspace, capsys):
+    (lean_workspace / "experiments/exp-x/proj/lean-toolchain").write_text("leanprover/lean4:v4.32.2\n")
 
     run_cli.run("exp-x")
 
@@ -115,9 +115,9 @@ def test_run_uses_the_projects_toolchain_over_the_declared_one(workspace, capsys
     assert "v4.32.2" in out
 
 
-def test_run_without_a_lean_project_still_records(workspace):
-    (workspace / "experiments/exp-x/proj/lean-toolchain").unlink()
-    (workspace / "experiments/exp-x/proj/lake-manifest.json").unlink()
+def test_run_without_a_lean_project_still_records(lean_workspace):
+    (lean_workspace / "experiments/exp-x/proj/lean-toolchain").unlink()
+    (lean_workspace / "experiments/exp-x/proj/lake-manifest.json").unlink()
 
     assert run_cli.run("exp-x") == ExitCode.OK
 
@@ -127,8 +127,8 @@ def test_run_without_a_lean_project_still_records(workspace):
     assert env["toolchain"] == TOOLCHAIN
 
 
-def test_capture_records_git_revision_and_dirty_state(workspace):
-    project = workspace / "experiments/exp-x/proj"
+def test_capture_records_git_revision_and_dirty_state(lean_workspace):
+    project = lean_workspace / "experiments/exp-x/proj"
     git = ["git", "-C", str(project), "-c", "user.name=t", "-c", "user.email=t@example.com"]
     subprocess.run([*git, "init", "-q"], check=True)
     subprocess.run([*git, "add", "."], check=True)
@@ -144,14 +144,14 @@ def test_capture_records_git_revision_and_dirty_state(workspace):
     assert environment.capture("experiments/exp-x", config)["project_dirty"] is True
 
 
-def test_project_inside_another_repo_has_no_revision_of_its_own(workspace):
+def test_project_inside_another_repo_has_no_revision_of_its_own(lean_workspace):
     assert environment.capture("experiments/exp-x", {"lean_toolchain": TOOLCHAIN})["project_rev"] is None
 
 
 # --- rebuild -------------------------------------------------------------------
 
 
-def test_rebuild_installs_the_recorded_toolchain_and_runs_again(workspace, elan):
+def test_rebuild_installs_the_recorded_toolchain_and_runs_again(lean_workspace, elan):
     run_cli.run("exp-x")
     first = _only_run_id()
 
@@ -163,7 +163,7 @@ def test_rebuild_installs_the_recorded_toolchain_and_runs_again(workspace, elan)
     assert runs.load(second)["rebuilt_from"] == first
 
 
-def test_rebuild_skips_install_when_toolchain_is_present(workspace, elan):
+def test_rebuild_skips_install_when_toolchain_is_present(lean_workspace, elan):
     elan.installed = f"{TOOLCHAIN} (default)\n"
     run_cli.run("exp-x")
 
@@ -171,11 +171,11 @@ def test_rebuild_skips_install_when_toolchain_is_present(workspace, elan):
     assert elan.installs == []
 
 
-def test_rebuild_stops_on_drift_and_changes_nothing(workspace, elan, capsys):
+def test_rebuild_stops_on_drift_and_changes_nothing(lean_workspace, elan, capsys):
     run_cli.run("exp-x")
     first = _only_run_id()
     changed = {**MANIFEST, "packages": [{**MANIFEST["packages"][0], "rev": "c" * 40}, MANIFEST["packages"][1]]}
-    (workspace / "experiments/exp-x/proj/lake-manifest.json").write_text(json.dumps(changed))
+    (lean_workspace / "experiments/exp-x/proj/lake-manifest.json").write_text(json.dumps(changed))
 
     assert rebuild.run(first) == ExitCode.ENVIRONMENT
 
@@ -185,10 +185,10 @@ def test_rebuild_stops_on_drift_and_changes_nothing(workspace, elan, capsys):
     assert runs.list_ids() == [first]
 
 
-def test_rebuild_force_runs_against_the_current_project(workspace, elan):
+def test_rebuild_force_runs_against_the_current_project(lean_workspace, elan):
     run_cli.run("exp-x")
     first = _only_run_id()
-    (workspace / "experiments/exp-x/proj/lean-toolchain").write_text("leanprover/lean4:v4.32.2\n")
+    (lean_workspace / "experiments/exp-x/proj/lean-toolchain").write_text("leanprover/lean4:v4.32.2\n")
 
     assert rebuild.run(first, force=True) == ExitCode.OK
 
@@ -196,8 +196,8 @@ def test_rebuild_force_runs_against_the_current_project(workspace, elan):
     assert len(runs.list_ids()) == 2
 
 
-def test_rebuild_never_modifies_the_project(workspace, elan):
-    project = workspace / "experiments/exp-x/proj"
+def test_rebuild_never_modifies_the_project(lean_workspace, elan):
+    project = lean_workspace / "experiments/exp-x/proj"
     run_cli.run("exp-x")
     before = {p.name: p.read_bytes() for p in project.iterdir()}
 
@@ -206,7 +206,7 @@ def test_rebuild_never_modifies_the_project(workspace, elan):
     assert {p.name: p.read_bytes() for p in project.iterdir()} == before
 
 
-def test_rebuild_reports_missing_elan(workspace, elan, capsys):
+def test_rebuild_reports_missing_elan(lean_workspace, elan, capsys):
     elan.listing = lean.LeanResult(success=False, returncode=-1, stderr="elan not found on PATH")
     run_cli.run("exp-x")
 
@@ -215,7 +215,7 @@ def test_rebuild_reports_missing_elan(workspace, elan, capsys):
     assert elan.installs == []
 
 
-def test_rebuild_reports_failed_install(workspace, elan):
+def test_rebuild_reports_failed_install(lean_workspace, elan):
     elan.install_ok = False
     run_cli.run("exp-x")
 
@@ -223,8 +223,8 @@ def test_rebuild_reports_failed_install(workspace, elan):
     assert len(runs.list_ids()) == 1
 
 
-def test_rebuild_warns_when_toolchain_is_a_channel(workspace, elan, capsys):
-    (workspace / "experiments/exp-x/proj/lean-toolchain").write_text("leanprover/lean4:stable\n")
+def test_rebuild_warns_when_toolchain_is_a_channel(lean_workspace, elan, capsys):
+    (lean_workspace / "experiments/exp-x/proj/lean-toolchain").write_text("leanprover/lean4:stable\n")
     run_cli.run("exp-x")
     capsys.readouterr()
 
@@ -234,23 +234,23 @@ def test_rebuild_warns_when_toolchain_is_a_channel(workspace, elan, capsys):
     assert "moving channel" in capsys.readouterr().out
 
 
-def test_rebuild_refuses_when_experiment_is_gone(workspace, elan):
+def test_rebuild_refuses_when_experiment_is_gone(lean_workspace, elan):
     run_cli.run("exp-x")
     run_id = _only_run_id()
-    (workspace / "experiments/exp-x/experiment.toml").unlink()
+    (lean_workspace / "experiments/exp-x/experiment.toml").unlink()
 
     assert rebuild.run(run_id) == ExitCode.ENVIRONMENT
 
 
-def test_rebuild_unknown_run_is_a_usage_error(workspace, elan):
+def test_rebuild_unknown_run_is_a_usage_error(lean_workspace, elan):
     assert rebuild.run("20200101-000000") == ExitCode.USAGE
 
 
-def test_rebuild_refuses_path_traversal(workspace, elan):
+def test_rebuild_refuses_path_traversal(lean_workspace, elan):
     assert rebuild.run("../../etc/passwd") == ExitCode.USAGE
 
 
-def test_rebuild_refuses_tampered_experiment_id(workspace, elan):
+def test_rebuild_refuses_tampered_experiment_id(lean_workspace, elan):
     runs.save({"run_id": "20261209-031500", "experiment_id": "../x", "environment": {}})
     assert rebuild.run("20261209-031500") == ExitCode.CONFIG
 
@@ -262,7 +262,7 @@ def test_rebuild_needs_a_workspace(tmp_project, elan):
 # --- commands ------------------------------------------------------------------
 
 
-def test_list_runs_shows_recorded_runs(workspace, capsys):
+def test_list_runs_shows_recorded_runs(lean_workspace, capsys):
     run_cli.run("exp-x")
     capsys.readouterr()
 
@@ -274,17 +274,17 @@ def test_list_runs_shows_recorded_runs(workspace, capsys):
     assert TOOLCHAIN in out
 
 
-def test_list_runs_when_empty(workspace, capsys):
+def test_list_runs_when_empty(lean_workspace, capsys):
     assert list_runs.run() == ExitCode.OK
     assert "No runs recorded yet" in capsys.readouterr().out
 
 
-def test_dispatch_rebuild_requires_a_run_id(workspace):
+def test_dispatch_rebuild_requires_a_run_id(lean_workspace):
     assert dispatch(["rebuild"]) == ExitCode.USAGE
     assert dispatch(["rebuild", "--force"]) == ExitCode.USAGE
 
 
-def test_dispatch_rebuild_passes_force_through(workspace, elan, monkeypatch):
+def test_dispatch_rebuild_passes_force_through(lean_workspace, elan, monkeypatch):
     seen = {}
     monkeypatch.setattr(rebuild, "run", lambda run_id, force=False: seen.update(id=run_id, force=force) or ExitCode.OK)
 
@@ -292,6 +292,6 @@ def test_dispatch_rebuild_passes_force_through(workspace, elan, monkeypatch):
     assert seen == {"id": "20261209-031500", "force": True}
 
 
-def test_dispatch_list_runs(workspace):
+def test_dispatch_list_runs(lean_workspace):
     assert dispatch(["list", "runs"]) == ExitCode.OK
     assert dispatch(["list", "nonsense"]) == ExitCode.USAGE

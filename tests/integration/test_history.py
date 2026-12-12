@@ -1,24 +1,8 @@
 import json
 
-import pytest
-
 from xlade.cli.exitcodes import ExitCode
 from xlade.cli.main import dispatch
 from xlade.core import runs
-
-
-@pytest.fixture
-def workspace(initialized_project, isolated_home):
-    (isolated_home / ".xlade").mkdir()
-    (isolated_home / ".xlade" / "mode").write_text("experimental\n")
-    exp = initialized_project / "experiments" / "exp-x"
-    exp.mkdir(parents=True)
-    (exp / "experiment.toml").write_text(
-        'id = "EXP-X"\nname = "History Test"\ntype = "script-policy"\n'
-        'allowed_modes = ["experimental"]\nlean_toolchain = "leanprover/lean4:stable"\nentry = "ok.sh"\n'
-    )
-    (initialized_project / "ok.sh").write_text("exit 0\n")
-    return initialized_project
 
 
 def test_run_survives_a_corrupt_history_and_keeps_a_copy(workspace, capsys):
