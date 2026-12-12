@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 
@@ -75,3 +76,48 @@ def test_list_ids_orders_numerically_and_skips_strays(tmp_project):
 
 def test_list_ids_empty_without_runs_dir(tmp_project):
     assert runs.list_ids() == []
+
+
+def test_new_run_id_is_a_timestamp(tmp_project):
+    assert re.fullmatch(r"\d{8}-\d{6}", runs.new_run_id())
+
+
+def test_runs_started_in_the_same_second_get_numbered_ids(tmp_project, monkeypatch):
+    monkeypatch.setattr(runs.time, "strftime", lambda fmt: "20261209-031500")
+
+    ids = []
+    for _ in range(3):
+        ids.append(runs.new_run_id())
+        runs.save({"run_id": ids[-1]})
+
+    assert ids == ["20261209-031500", "20261209-031500-2", "20261209-031500-3"]
+    assert runs.list_ids() == ids
+
+
+def test_save_adds_the_schema_version_and_keeps_every_field(tmp_project):
+    runs.save({"run_id": "20261209-031500", "environment": {"toolchain": "v4.29.0"}, "rebuilt_from": None})
+
+    stored = json.loads((tmp_project / ".xlade" / "runs" / "20261209-031500.json").read_text())
+
+    assert stored == {
+        "schema": runs.SCHEMA,
+        "run_id": "20261209-031500",
+        "environment": {"toolchain": "v4.29.0"},
+        "rebuilt_from": None,
+    }
+
+
+def test_save_creates_the_runs_directory(tmp_project):
+    assert not (tmp_project / ".xlade").exists()
+    runs.save({"run_id": "20261209-031500"})
+    assert (tmp_project / ".xlade" / "runs" / "20261209-031500.json").is_file()
+
+
+def test_load_refuses_an_invalid_id_before_touching_the_disk(tmp_project, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("opened a file for an invalid id")
+
+    monkeypatch.setattr("builtins.open", forbidden)
+
+    with pytest.raises(ValueError, match="not a valid run id"):
+        runs.load("../../secrets")

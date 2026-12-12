@@ -1,6 +1,10 @@
+import hashlib
+import json
+import subprocess
+
 import pytest
 
-from xlade.core import environment
+from xlade.core import environment, lean
 
 TOOLCHAIN = "leanprover/lean4:v4.29.0-rc8"
 
@@ -135,3 +139,367 @@ def test_parse_toolchain_list_tolerates_default_suffix_and_blank_lines():
         "leanprover/lean4:v4.29.0-rc8",
         "leanprover/lean4:stable",
     ]
+
+
+# --- reading a Lean project -------------------------------------------------------
+
+
+@pytest.mark.parametrize("marker", ["lean-toolchain", "lake-manifest.json", "lakefile.lean", "lakefile.toml"])
+def test_any_lake_file_marks_a_directory_as_a_project(tmp_path, marker):
+    (tmp_path / marker).write_text("")
+    assert environment.find_project_dir(str(tmp_path), {}) == str(tmp_path)
+
+
+def test_directory_without_lake_files_is_not_a_project(tmp_path):
+    (tmp_path / "README.md").write_text("")
+    assert environment.find_project_dir(str(tmp_path), {}) is None
+
+
+def test_declared_submodule_is_preferred_over_the_experiment_directory(tmp_project):
+    exp = tmp_project / "experiments" / "exp-x"
+    (exp / "proj").mkdir(parents=True)
+    (exp / "lean-toolchain").write_text("v4.29.0")
+    (exp / "proj" / "lean-toolchain").write_text("v4.32.2")
+    config = {"setup": {"project_submodule": "experiments/exp-x/proj/"}}
+
+    assert environment.find_project_dir(str(exp), config) == "experiments/exp-x/proj"
+
+
+def test_unchecked_out_submodule_falls_back_to_other_candidates(tmp_project):
+    exp = tmp_project / "experiments" / "exp-x"
+    exp.mkdir(parents=True)
+    (exp / "lake-manifest.json").write_text("{}")
+    config = {"setup": {"project_submodule": "experiments/exp-x/missing"}}
+
+    assert environment.find_project_dir(str(exp), config) == str(exp)
+
+
+def test_experiment_directory_wins_over_its_subdirectories(tmp_path):
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "lean-toolchain").write_text("v4.1.0")
+    (tmp_path / "lakefile.lean").write_text("")
+    assert environment.find_project_dir(str(tmp_path), {}) == str(tmp_path)
+
+
+def test_subdirectories_are_searched_in_name_order(tmp_path):
+    for name in ["b-proj", "a-proj"]:
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "lean-toolchain").write_text("v4.1.0")
+    assert environment.find_project_dir(str(tmp_path), {}) == str(tmp_path / "a-proj")
+
+
+def test_projects_nested_deeper_than_one_level_are_not_found(tmp_path):
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    (tmp_path / "a" / "b" / "lean-toolchain").write_text("v4.1.0")
+    assert environment.find_project_dir(str(tmp_path), {}) is None
+
+
+@pytest.mark.parametrize("setup", [None, "text", [], {"project_submodule": 5}, {}])
+def test_malformed_setup_section_is_ignored(tmp_path, setup):
+    (tmp_path / "lean-toolchain").write_text("v4.1.0")
+    assert environment.find_project_dir(str(tmp_path), {"setup": setup}) == str(tmp_path)
+
+
+def test_missing_experiment_directory_has_no_project(tmp_path):
+    assert environment.find_project_dir(str(tmp_path / "gone"), {}) is None
+
+
+def test_project_toolchain_is_read_and_stripped(tmp_path):
+    (tmp_path / "lean-toolchain").write_text("leanprover/lean4:v4.29.0\n\n")
+    assert environment.read_project_toolchain(str(tmp_path)) == "leanprover/lean4:v4.29.0"
+
+
+@pytest.mark.parametrize("content", ["", "  \n"])
+def test_empty_toolchain_file_counts_as_none(tmp_path, content):
+    (tmp_path / "lean-toolchain").write_text(content)
+    assert environment.read_project_toolchain(str(tmp_path)) is None
+
+
+def test_missing_or_undecodable_toolchain_file_counts_as_none(tmp_path):
+    assert environment.read_project_toolchain(str(tmp_path)) is None
+    (tmp_path / "lean-toolchain").write_bytes(b"\xff\xfe\x00bad")
+    assert environment.read_project_toolchain(str(tmp_path)) is None
+
+
+def test_manifest_summary_lists_each_pinned_package(tmp_path):
+    raw = json.dumps(
+        {
+            "packages": [
+                {"name": "mathlib", "url": "https://example.com/mathlib", "rev": "a" * 40, "inputRev": "v4"},
+                {"name": "aesop", "rev": "b" * 40},
+            ]
+        }
+    ).encode()
+    (tmp_path / "lake-manifest.json").write_bytes(raw)
+
+    summary = environment.read_manifest(str(tmp_path))
+
+    assert summary["sha256"] == hashlib.sha256(raw).hexdigest()
+    assert summary["packages"] == [
+        {"name": "mathlib", "url": "https://example.com/mathlib", "rev": "a" * 40, "input_rev": "v4"},
+        {"name": "aesop", "url": None, "rev": "b" * 40, "input_rev": None},
+    ]
+    assert "unreadable" not in summary
+
+
+def test_missing_manifest_is_none(tmp_path):
+    assert environment.read_manifest(str(tmp_path)) is None
+
+
+def test_unparsable_manifest_is_still_hashed_so_changes_show(tmp_path):
+    (tmp_path / "lake-manifest.json").write_text("{not json")
+
+    summary = environment.read_manifest(str(tmp_path))
+
+    assert summary["unreadable"] is True
+    assert summary["packages"] == []
+    assert len(summary["sha256"]) == 64
+
+
+@pytest.mark.parametrize("content", ["[]", '"text"', "{}"])
+def test_manifest_without_a_package_list_has_no_packages(tmp_path, content):
+    (tmp_path / "lake-manifest.json").write_text(content)
+    assert environment.read_manifest(str(tmp_path))["packages"] == []
+
+
+def test_manifest_entries_that_are_not_objects_are_skipped(tmp_path):
+    (tmp_path / "lake-manifest.json").write_text(json.dumps({"packages": ["stray", {"name": "ok", "rev": "1"}, 3]}))
+    assert [p["name"] for p in environment.read_manifest(str(tmp_path))["packages"]] == ["ok"]
+
+
+# --- git revision -----------------------------------------------------------------
+
+
+def _fake_git(monkeypatch, answers):
+    """Replace environment._git: answers maps the git subcommand to its output (None = git failed)."""
+    monkeypatch.setattr(environment, "_git", lambda project_dir, *args: answers[args[0]])
+
+
+def test_folder_without_its_own_git_has_no_revision(tmp_path, monkeypatch):
+    _fake_git(monkeypatch, {"rev-parse": "abc", "status": ""})
+    assert environment.read_project_revision(str(tmp_path)) == (None, None)
+
+
+def test_clean_and_dirty_checkouts(tmp_path, monkeypatch):
+    (tmp_path / ".git").write_text("gitdir: ../.git/modules/x")  # a submodule has a .git file
+
+    _fake_git(monkeypatch, {"rev-parse": "abc123", "status": ""})
+    assert environment.read_project_revision(str(tmp_path)) == ("abc123", False)
+
+    _fake_git(monkeypatch, {"rev-parse": "abc123", "status": " M file.lean"})
+    assert environment.read_project_revision(str(tmp_path)) == ("abc123", True)
+
+
+def test_unknown_commit_means_no_revision(tmp_path, monkeypatch):
+    (tmp_path / ".git").mkdir()
+    _fake_git(monkeypatch, {"rev-parse": None, "status": ""})
+    assert environment.read_project_revision(str(tmp_path)) == (None, None)
+
+
+def test_unknown_dirty_state_is_none_not_false(tmp_path, monkeypatch):
+    (tmp_path / ".git").mkdir()
+    _fake_git(monkeypatch, {"rev-parse": "abc123", "status": None})
+    assert environment.read_project_revision(str(tmp_path)) == ("abc123", None)
+
+
+def test_git_output_is_stripped_and_run_in_the_project(monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen["cmd"], seen["kwargs"] = cmd, kwargs
+        return subprocess.CompletedProcess(cmd, 0, stdout="abc123\n", stderr="")
+
+    monkeypatch.setattr(environment.subprocess, "run", fake_run)
+
+    assert environment._git("some/dir", "rev-parse", "HEAD") == "abc123"
+    assert seen["cmd"] == ["git", "-C", "some/dir", "rev-parse", "HEAD"]
+    assert seen["kwargs"]["timeout"] > 0
+
+
+@pytest.mark.parametrize("failure", [FileNotFoundError(), subprocess.TimeoutExpired("git", 30)])
+def test_git_that_cannot_run_is_none(monkeypatch, failure):
+    def fake_run(cmd, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(environment.subprocess, "run", fake_run)
+    assert environment._git("d", "status") is None
+
+
+def test_git_error_exit_is_none(monkeypatch):
+    monkeypatch.setattr(
+        environment.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 128, stdout="x", stderr="")
+    )
+    assert environment._git("d", "status") is None
+
+
+# --- capture ----------------------------------------------------------------------
+
+
+def _project(tmp_path, toolchain=TOOLCHAIN, manifest=True):
+    project = tmp_path / "exp" / "proj"
+    project.mkdir(parents=True)
+    if toolchain is not None:
+        (project / "lean-toolchain").write_text(toolchain + "\n")
+    if manifest:
+        (project / "lake-manifest.json").write_text(json.dumps({"packages": [{"name": "a", "rev": "1" * 40}]}))
+    return tmp_path / "exp"
+
+
+def test_capture_reads_the_project(tmp_path):
+    exp = _project(tmp_path)
+
+    snapshot = environment.capture(str(exp), {"lean_toolchain": "leanprover/lean4:stable"})
+
+    assert snapshot["declared_toolchain"] == "leanprover/lean4:stable"
+    assert snapshot["project_dir"] == str(exp / "proj")
+    assert snapshot["project_toolchain"] == TOOLCHAIN
+    assert snapshot["toolchain"] == TOOLCHAIN
+    assert snapshot["pinned"] is True
+    assert snapshot["manifest"]["packages"][0]["name"] == "a"
+    assert snapshot["project_rev"] is None and snapshot["project_dirty"] is None
+
+
+def test_capture_prefers_the_project_toolchain_over_the_declared_one(tmp_path):
+    exp = _project(tmp_path, toolchain="leanprover/lean4:v4.32.2")
+    snapshot = environment.capture(str(exp), {"lean_toolchain": TOOLCHAIN})
+    assert snapshot["toolchain"] == "leanprover/lean4:v4.32.2"
+    assert snapshot["declared_toolchain"] == TOOLCHAIN
+
+
+def test_capture_falls_back_to_the_declared_toolchain(tmp_path):
+    exp = _project(tmp_path, toolchain=None)
+    snapshot = environment.capture(str(exp), {"lean_toolchain": TOOLCHAIN})
+    assert snapshot["project_toolchain"] is None
+    assert snapshot["toolchain"] == TOOLCHAIN
+    assert snapshot["pinned"] is True
+
+
+def test_capture_without_a_project_or_declaration(tmp_path):
+    snapshot = environment.capture(str(tmp_path), {})
+
+    assert snapshot["toolchain"] == "unspecified"
+    assert snapshot["pinned"] is False
+    assert snapshot["project_dir"] is None
+    assert snapshot["manifest"] is None
+
+
+def test_capture_records_the_xlade_version(tmp_path, monkeypatch):
+    monkeypatch.setattr(environment.metadata, "version", lambda name: "9.9.9")
+    assert environment.capture(str(tmp_path), {})["xlade_version"] == "9.9.9"
+
+
+def test_capture_survives_xlade_not_being_installed(tmp_path, monkeypatch):
+    def not_installed(name):
+        raise environment.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(environment.metadata, "version", not_installed)
+    assert environment.capture(str(tmp_path), {})["xlade_version"] is None
+
+
+def test_capture_output_is_json_serialisable(tmp_path):
+    json.dumps(environment.capture(str(_project(tmp_path)), {"lean_toolchain": TOOLCHAIN}))
+
+
+# --- comparing more cases ---------------------------------------------------------
+
+
+def test_compare_reports_manifest_appearing():
+    assert environment.compare(_snapshot(manifest=None), _snapshot()) == [
+        "lake-manifest.json: was missing, now present"
+    ]
+
+
+def test_compare_two_missing_manifests_is_no_drift():
+    assert environment.compare(_snapshot(manifest=None), _snapshot(manifest=None)) == []
+
+
+def test_compare_ignores_the_package_list_when_the_hash_matches():
+    now = _snapshot(manifest={"sha256": "aaa", "packages": []})
+    assert environment.compare(_snapshot(), now) == []
+
+
+def test_compare_unreadable_manifest_change_names_no_packages():
+    recorded = _snapshot(manifest={"sha256": "x", "packages": [], "unreadable": True})
+    now = _snapshot(manifest={"sha256": "y", "packages": [], "unreadable": True})
+    assert environment.compare(recorded, now) == ["lake-manifest.json: contents changed"]
+
+
+def test_compare_projects_that_never_had_a_project_directory_do_not_drift():
+    assert environment.compare(_snapshot(project_dir=None), _snapshot(project_dir=None)) == []
+
+
+def test_compare_revision_appearing_or_disappearing_is_drift():
+    assert environment.compare(_snapshot(project_rev=None), _snapshot()) == ["project revision: none -> abcdef012345"]
+    assert environment.compare(_snapshot(), _snapshot(project_rev=None)) == ["project revision: abcdef012345 -> none"]
+
+
+def test_compare_tolerates_packages_without_names():
+    recorded = _snapshot(manifest={"sha256": "a", "packages": [{"name": None, "rev": "1"}]})
+    now = _snapshot(manifest={"sha256": "b", "packages": [{"name": "x", "rev": "2"}]})
+    drift = environment.compare(recorded, now)
+    assert "package None: removed" in drift
+    assert "package x: added at 2" in drift
+
+
+def test_compare_lists_every_kind_of_drift_at_once():
+    now = _snapshot(toolchain="v4.32.2", project_rev="0" * 16, manifest=None)
+    drift = environment.compare(_snapshot(), now)
+    assert len(drift) == 3
+    assert drift[0].startswith("toolchain:")
+    assert drift[1].startswith("lake-manifest.json:")
+    assert drift[2].startswith("project revision:")
+
+
+# --- ensure_toolchain -------------------------------------------------------------
+
+
+@pytest.fixture
+def elan(monkeypatch):
+    class Elan:
+        listing = lean.LeanResult(success=True, returncode=0, stdout="")
+        install = lean.LeanResult(success=True, returncode=0)
+        installed = []
+
+    state = Elan()
+    state.installed = []
+
+    def install(toolchain, passthrough=True):
+        state.installed.append((toolchain, passthrough))
+        return state.install
+
+    monkeypatch.setattr(lean, "elan_toolchain_list", lambda passthrough=False: state.listing)
+    monkeypatch.setattr(lean, "elan_install_toolchain", install)
+    return state
+
+
+def test_ensure_toolchain_present(elan):
+    elan.listing = lean.LeanResult(success=True, returncode=0, stdout=f"{TOOLCHAIN} (default)\nother\n")
+    assert environment.ensure_toolchain(TOOLCHAIN) == "present"
+    assert elan.installed == []
+
+
+def test_ensure_toolchain_installs_a_missing_one_showing_progress(elan):
+    assert environment.ensure_toolchain(TOOLCHAIN) == "installed"
+    assert elan.installed == [(TOOLCHAIN, True)]
+
+
+def test_ensure_toolchain_does_not_mistake_the_empty_message_for_a_toolchain(elan):
+    elan.listing = lean.LeanResult(success=True, returncode=0, stdout="no installed toolchains\n")
+    assert environment.ensure_toolchain("no") == "installed"
+
+
+def test_ensure_toolchain_reports_a_failed_install(elan):
+    elan.install = lean.LeanResult(success=False, returncode=1)
+    assert environment.ensure_toolchain(TOOLCHAIN) == "failed"
+
+
+def test_ensure_toolchain_reports_missing_elan_without_trying_to_install(elan):
+    elan.listing = lean.LeanResult(success=False, returncode=-1, stderr="elan not found on PATH")
+    assert environment.ensure_toolchain(TOOLCHAIN) == "no-elan"
+    assert elan.installed == []
+
+
+def test_ensure_toolchain_installs_anyway_when_only_the_listing_failed(elan):
+    # elan toolchain install is a no-op for a toolchain that is already there.
+    elan.listing = lean.LeanResult(success=False, returncode=1, stderr="elan: something broke")
+    assert environment.ensure_toolchain(TOOLCHAIN) == "installed"

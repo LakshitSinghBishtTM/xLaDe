@@ -94,3 +94,52 @@ def test_failed_write_keeps_the_old_history(state, monkeypatch, capsys):
 
     assert json.loads((state / "metrics.json").read_text()) == [_entry(1)]
     assert "disk full" in capsys.readouterr().out
+
+
+def test_history_is_pretty_printed_json_ending_in_a_newline(state):
+    metrics.append(_entry())
+    text = (state / "metrics.json").read_text()
+    assert text.endswith("]\n")
+    assert text == json.dumps([_entry()], indent=2) + "\n"
+
+
+def test_an_empty_history_file_is_set_aside(state):
+    # An empty file is what a crash during an old non-atomic write used to leave behind.
+    (state / "metrics.json").write_text("")
+
+    assert metrics.append(_entry()) is True
+
+    (saved,) = _corrupt_copies(state)
+    assert saved.read_text() == ""
+
+
+def test_append_outside_a_workspace_warns_and_reports_failure(tmp_project, capsys):
+    assert metrics.append(_entry()) is False
+    assert "Could not write" in capsys.readouterr().out
+    assert not (tmp_project / ".xlade").exists()
+
+
+def test_history_that_cannot_be_set_aside_is_left_in_place(state, monkeypatch, capsys):
+    (state / "metrics.json").write_text("garbage{")
+
+    def cannot_move(src, dst):
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(metrics.os, "replace", cannot_move)
+
+    assert metrics.append(_entry()) is False
+
+    assert (state / "metrics.json").read_text() == "garbage{"
+    out = capsys.readouterr().out
+    assert "could not be set aside" in out
+    assert "left untouched" in out
+
+
+def test_a_directory_in_place_of_the_history_is_not_touched(state, capsys):
+    (state / "metrics.json").mkdir()
+
+    assert metrics.append(_entry()) is False
+
+    assert (state / "metrics.json").is_dir()
+    assert _corrupt_copies(state) == []
+    assert "left untouched" in capsys.readouterr().out
