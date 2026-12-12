@@ -81,6 +81,8 @@ flake8 .
 pytest tests/ -v
 ```
 
+Put a new test in the folder of its layer: tests/unit (mirrors the source), tests/integration, tests/system or tests/static.
+
 Step 5. Write what you changed in commit message precisely and save it.
 
 ```bash

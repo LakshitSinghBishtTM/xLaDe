@@ -23,6 +23,7 @@ Note that some changes may be not written here.
 - `run`, `rebuild`, `list` and `doctor` work from any subdirectory of a workspace, like git
 - Removed the `lean-core` submodule and experiment 2 deprecated
 - `xlade doctor` no longer checks for `lean-core`
+- Test suite reorganised into `unit`, `integration`, `system` and `static` folders, with every test running against a throwaway `HOME`
 
 ### Removed
 - Kernel protection test

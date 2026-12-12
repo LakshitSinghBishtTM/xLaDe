@@ -192,6 +192,16 @@ black . --check
 flake8 .
 ```
 
+The tests are grouped by what they need, one folder per layer. Run a single layer with its marker, for example `pytest -m unit`.
+
+```
+tests/
+|-- unit/          Logic in isolation, mirrors the source (core/, cli/, tools/)
+|-- integration/   Real files and scripts, called from Python
+|-- system/        The real xlade program and experiment scripts as subprocesses
+|-- static/        Workflows, experiment descriptors and docs checked against the code
+```
+
 ---
 
 ## Security

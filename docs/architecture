@@ -159,6 +159,13 @@ Github workflows offer help in checking formatting of code, CI, CD, etc.
 Tests are essential parts of xLaDe and used for testing various behaviour and mock uses of xLaDe to know of any problems in advance.
 However, tests don't mean that there are 0 bugs and there may be gaps.
 
+Tests live in tests/ and are split by what they need.
+unit/ tests one module at a time with everything around it faked, and its folders (core/, cli/, tools/) mirror the source.
+integration/ uses real files and scripts but calls xLaDe from Python.
+system/ runs the real xlade program and the experiment scripts as subprocesses.
+static/ checks workflows, experiment descriptors and documents against each other and against the code.
+Every test runs with its own temporary HOME, so no test can touch a real ~/.xlade.
+
 scripts/extra provide scripts for miscellaneous purpose, which aren't related directly to core of xLaDe or experiments.
 However, these still need to be relevant to the xLaDe project.
 This ensures that the separation is more precise and helpful to others.
