@@ -18,13 +18,9 @@ import sys
 
 import pytest
 
-from tests.helpers import REPO_ROOT, TESTS_DIR, write_script
+from tests.helpers import REPO_ROOT, SYSTEM_PATH, TESTS_DIR, write_script
 
 LAYERS = ("unit", "integration", "system", "static")
-
-# What subprocesses see after any fake tools. Deliberately excludes ~/.elan/bin
-# and anything else from the developer's own PATH.
-SYSTEM_PATH = "/usr/bin:/bin"
 
 
 def pytest_collection_modifyitems(items):
