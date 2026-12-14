@@ -22,12 +22,12 @@ RUNS_DIR = os.path.join(".xlade", "runs")
 SCHEMA = 1
 
 # 20261209-031500, or 20261209-031500-2 when several runs start in one second.
-_RUN_ID = re.compile(r"^\d{8}-\d{6}(?:-\d+)?$")
+_RUN_ID = re.compile(r"\d{8}-\d{6}(?:-\d+)?")
 
 
 def is_valid_id(run_id: str) -> bool:
     """Run ids become file names, so anything that is not a plain id is refused."""
-    return _RUN_ID.match(run_id) is not None
+    return _RUN_ID.fullmatch(run_id) is not None
 
 
 def _path(run_id: str) -> str:

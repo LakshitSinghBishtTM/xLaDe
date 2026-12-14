@@ -11,7 +11,20 @@ def test_valid_ids(run_id):
     assert runs.is_valid_id(run_id)
 
 
-@pytest.mark.parametrize("run_id", ["", "../x", "20261209-031500/../x", "last", "2026-12-09", "20261209-031500.json"])
+@pytest.mark.parametrize(
+    "run_id",
+    [
+        "",
+        "../x",
+        "20261209-031500/../x",
+        "last",
+        "2026-12-09",
+        "20261209-031500.json",
+        "20261209-031500\n",
+        "20261209-031500-2\n",
+        " 20261209-031500",
+    ],
+)
 def test_invalid_ids(run_id):
     assert not runs.is_valid_id(run_id)
 
