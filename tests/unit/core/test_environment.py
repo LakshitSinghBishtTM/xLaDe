@@ -256,7 +256,9 @@ def test_unparsable_manifest_is_still_hashed_so_changes_show(tmp_path):
     assert len(summary["sha256"]) == 64
 
 
-@pytest.mark.parametrize("content", ["[]", '"text"', "{}"])
+@pytest.mark.parametrize(
+    "content", ["[]", '"text"', "{}", '{"packages": null}', '{"packages": 5}', '{"packages": {"a": 1}}']
+)
 def test_manifest_without_a_package_list_has_no_packages(tmp_path, content):
     (tmp_path / "lake-manifest.json").write_text(content)
     assert environment.read_manifest(str(tmp_path))["packages"] == []

@@ -102,7 +102,9 @@ def read_manifest(project_dir: str) -> dict | None:
         summary["unreadable"] = True
         return summary
 
-    packages = data.get("packages", []) if isinstance(data, dict) else []
+    packages = data.get("packages") if isinstance(data, dict) else None
+    if not isinstance(packages, list):
+        packages = []
     for package in packages:
         if not isinstance(package, dict):
             continue
