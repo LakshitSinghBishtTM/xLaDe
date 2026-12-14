@@ -249,6 +249,24 @@ def test_doctor_never_changes_anything(healthy, capsys):
     assert snapshot(healthy) == before
 
 
+def test_doctor_closes_every_file_it_opens(healthy, capsys, monkeypatch):
+    write_history(healthy, [{"status": "success"}])
+    opened = []
+    real_open = open
+
+    def tracking_open(*args, **kwargs):
+        handle = real_open(*args, **kwargs)
+        opened.append(handle)
+        return handle
+
+    monkeypatch.setattr("builtins.open", tracking_open)
+
+    doctor.run()
+
+    assert opened
+    assert all(handle.closed for handle in opened)
+
+
 def test_doctor_leaves_a_corrupt_history_for_the_next_run_to_handle(healthy):
     (healthy / ".xlade" / "metrics.json").write_text("{")
     doctor.run()

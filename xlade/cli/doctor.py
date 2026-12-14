@@ -63,7 +63,8 @@ def _check_dependencies():
 
     # lean-toolchain
     if os.path.isfile("lean-toolchain"):
-        toolchain = open("lean-toolchain").read().strip()
+        with open("lean-toolchain") as f:
+            toolchain = f.read().strip()
         _row("lean-toolchain", "ok", f"present  ({toolchain})")
     else:
         _row(
