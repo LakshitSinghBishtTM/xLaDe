@@ -40,6 +40,21 @@ def test_unknown_experiment_is_a_usage_error(workspace, capsys):
     assert nothing_recorded(workspace)
 
 
+@pytest.mark.parametrize("exp_id", ["../outside", "..", ".", "", "exp-x/../exp-x", "exp-x/", "/etc"])
+def test_an_experiment_id_that_is_a_path_is_refused_and_nothing_runs(exp_id, workspace, make_experiment, capsys):
+    # A descriptor outside experiments/ must not be runnable through a crafted id.
+    outside = workspace / "outside"
+    outside.mkdir()
+    (outside / "experiment.toml").write_text('type = "script-policy"\nentry = "ok.sh"\n')
+    write_script(workspace / "ok.sh", "touch ran\n")
+
+    assert run_cli.run(exp_id) == ExitCode.USAGE
+
+    assert f"Experiment not found: {exp_id}" in capsys.readouterr().out
+    assert not (workspace / "ran").exists()
+    assert nothing_recorded(workspace)
+
+
 def test_experiment_without_a_descriptor_is_a_config_error(workspace, capsys):
     (workspace / "experiments" / "bare").mkdir()
     assert run_cli.run("bare") == ExitCode.CONFIG

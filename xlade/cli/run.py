@@ -16,6 +16,11 @@ STATUS_EXIT_CODES = {
 }
 
 
+def _is_plain_name(exp_id):
+    """An experiment id names a directory inside experiments/, never a path."""
+    return exp_id not in ("", ".", "..") and os.path.basename(exp_id) == exp_id
+
+
 def run(exp_id, rebuilt_from=None):
     if not os.path.isdir(".xlade"):
         print("  [error]  Workspace not initialised.")
@@ -23,7 +28,7 @@ def run(exp_id, rebuilt_from=None):
         return ExitCode.ENVIRONMENT
 
     exp_path = os.path.join("experiments", exp_id)
-    if not os.path.isdir(exp_path):
+    if not _is_plain_name(exp_id) or not os.path.isdir(exp_path):
         print(f"  [error]  Experiment not found: {exp_id}")
         print("           Run 'xlade list experiments' to see available experiments.")
         return ExitCode.USAGE
