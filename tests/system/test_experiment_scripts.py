@@ -87,13 +87,16 @@ def test_build_script_passes_when_lake_build_succeeds(script, tmp_project, fake_
 
 
 @pytest.mark.parametrize(("name", "project", "title"), BUILD_SCRIPTS)
-def test_build_script_passes_lakes_exit_code_on_failure(script, tmp_project, fake_bin, name, project, title):
+def test_failed_build_shows_lakes_output_and_keeps_its_exit_code(script, tmp_project, fake_bin, name, project, title):
     make_project(tmp_project, project)
-    fake_bin.add("lake", "echo 'error: build failed'\nexit 3")
+    fake_bin.add("lake", "echo 'compiling Main'\necho 'error: build failed' >&2\nexit 3")
 
     result = script(name, path=fake_bin.path)
 
     assert result.returncode == 3
+    assert "  compiling Main" in result.stdout
+    assert "  error: build failed" in result.stdout
+    assert "[fail]   lake build failed." in result.stdout
     assert "[pass]" not in result.stdout
 
 

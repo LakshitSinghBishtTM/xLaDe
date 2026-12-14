@@ -22,8 +22,8 @@ echo "  [info]   Running: lake build"
 echo "  ----------------------------------------------------------------------------------------------------"
 
 cd "$PROJECT_DIR"
-lake_output=$(lake build 2>&1)
-lake_exit=$?
+lake_exit=0
+lake_output=$(lake build 2>&1) || lake_exit=$?
 
 while IFS= read -r line; do
   echo "  $line"
