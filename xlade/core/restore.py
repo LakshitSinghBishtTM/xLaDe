@@ -52,6 +52,17 @@ def _reason(stderr: str) -> str:
     return lines[-1] if lines else "git failed"
 
 
+def _git(*args: str) -> str | None:
+    """Run git. Returns None on success, or a one-line reason on failure."""
+    try:
+        result = subprocess.run(["git", *args], capture_output=True, text=True, timeout=_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return "git took too long"
+    except OSError:
+        return "git could not be run"
+    return None if result.returncode == 0 else _reason(result.stderr)
+
+
 def project_at(source: str, revision: str, dest: str) -> str | None:
     """
     Check out a revision of a git repository or bundle into a fresh directory.
@@ -62,20 +73,20 @@ def project_at(source: str, revision: str, dest: str) -> str | None:
     if not _REVISION.fullmatch(revision):
         return f"not a commit id: {revision}"
 
+    dest = os.path.abspath(dest)
     shutil.rmtree(dest, ignore_errors=True)
-    os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
 
-    steps = (
-        ["git", "clone", "--quiet", "--no-checkout", "--", os.path.abspath(source), os.path.abspath(dest)],
-        ["git", "-C", os.path.abspath(dest), "checkout", "--quiet", "--detach", revision],
+    return _git("clone", "--quiet", "--no-checkout", "--", os.path.abspath(source), dest) or _git(
+        "-C", dest, "checkout", "--quiet", "--detach", revision
     )
-    for command in steps:
-        try:
-            result = subprocess.run(command, capture_output=True, text=True, timeout=_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            return "git took too long"
-        except OSError:
-            return "git could not be run"
-        if result.returncode != 0:
-            return _reason(result.stderr)
-    return None
+
+
+def bundle_head(checkout: str, out: str) -> str | None:
+    """
+    Write the history up to a checkout's HEAD into a git bundle file.
+
+    A bundle clones like a repository, so it can stand in for the project on
+    another machine. Returns None on success, or a one-line reason on failure.
+    """
+    return _git("-C", os.path.abspath(checkout), "bundle", "create", "--quiet", os.path.abspath(out), "HEAD")

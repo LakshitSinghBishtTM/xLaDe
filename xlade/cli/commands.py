@@ -1,4 +1,19 @@
-from xlade.cli import check, clean, diff, doctor, init, list_experiments, list_runs, mode, rebuild, run
+import os
+
+from xlade.cli import (
+    check,
+    clean,
+    diff,
+    doctor,
+    export_run,
+    import_run,
+    init,
+    list_experiments,
+    list_runs,
+    mode,
+    rebuild,
+    run,
+)
 from xlade.cli.exitcodes import ExitCode
 from xlade.core import workspace
 
@@ -89,6 +104,26 @@ def cmd_diff(args):
     return _code(diff.run(args[0], args[1]))
 
 
+def cmd_export(args):
+    if not 1 <= len(args) <= 2:
+        return usage(
+            "xlade export <run-id> [file]",
+            tip="Run 'xlade list runs' to see recorded runs.",
+        )
+    # Entering the workspace changes directory, so file names are made absolute first.
+    target = os.path.abspath(args[1]) if len(args) == 2 else None
+    workspace.enter()
+    return _code(export_run.run(args[0], target))
+
+
+def cmd_import(args):
+    if len(args) != 1:
+        return usage("xlade import <file>", tip="Make a bundle with 'xlade export <run-id>'.")
+    path = os.path.abspath(args[0])
+    workspace.enter()
+    return _code(import_run.run(path))
+
+
 def cmd_doctor(args):
     workspace.enter()
     return _code(doctor.run())
@@ -106,6 +141,8 @@ COMMANDS = {
     "rebuild": cmd_rebuild,
     "diff": cmd_diff,
     "check": cmd_check,
+    "export": cmd_export,
+    "import": cmd_import,
     "doctor": cmd_doctor,
     "clean": cmd_clean,
 }

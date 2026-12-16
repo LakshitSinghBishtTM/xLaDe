@@ -47,6 +47,8 @@ def print_help():
     diff <run-a> <run-b>        Show what changed between two recorded runs
     check <experiment-id>       Build an experiment under several toolchains and report which fail
       <toolchain>...            Toolchains to try, such as v4.29.0 or leanprover/lean4:v4.32.2
+    export <run-id> [file]      Pack a recorded run, and its project, into one file
+    import <file>               Add a run packed by export to this workspace
     doctor                      Check dependencies, workspace state and run history
     clean                       Remove all xLaDe workspace state
     --version                   Show the current version

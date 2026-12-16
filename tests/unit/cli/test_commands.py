@@ -2,7 +2,21 @@
 
 import pytest
 
-from xlade.cli import check, clean, commands, diff, doctor, init, list_experiments, list_runs, mode, rebuild, run
+from xlade.cli import (
+    check,
+    clean,
+    commands,
+    diff,
+    doctor,
+    export_run,
+    import_run,
+    init,
+    list_experiments,
+    list_runs,
+    mode,
+    rebuild,
+    run,
+)
 from xlade.cli.exitcodes import ExitCode
 from xlade.core import workspace
 
@@ -186,6 +200,48 @@ def test_check_passes_the_experiment_and_every_toolchain(monkeypatch, entered):
     assert seen == [(("exp-x", ["v4.29.0", "v4.32.2"]), {})]
 
 
+# --- export and import ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("args", [[], ["a", "b", "c"]])
+def test_export_takes_a_run_id_and_an_optional_file(args, monkeypatch, entered, capsys):
+    seen = stub(monkeypatch, export_run)
+
+    assert commands.cmd_export(args) == ExitCode.USAGE
+
+    assert "xlade export <run-id> [file]" in capsys.readouterr().out
+    assert seen == [] and entered == []
+
+
+def test_export_makes_the_file_name_absolute_before_the_workspace_is_entered(monkeypatch, tmp_path, entered):
+    monkeypatch.chdir(tmp_path)
+    seen = stub(monkeypatch, export_run, ExitCode.OK)
+
+    assert commands.cmd_export(["20261209-031500", "out.tar"]) == ExitCode.OK
+    assert commands.cmd_export(["20261209-031500"]) == ExitCode.OK
+
+    assert seen == [(("20261209-031500", str(tmp_path / "out.tar")), {}), (("20261209-031500", None), {})]
+
+
+@pytest.mark.parametrize("args", [[], ["a", "b"]])
+def test_import_takes_exactly_one_file(args, monkeypatch, entered, capsys):
+    seen = stub(monkeypatch, import_run)
+
+    assert commands.cmd_import(args) == ExitCode.USAGE
+
+    assert "xlade import <file>" in capsys.readouterr().out
+    assert seen == [] and entered == []
+
+
+def test_import_makes_the_file_name_absolute_before_the_workspace_is_entered(monkeypatch, tmp_path, entered):
+    monkeypatch.chdir(tmp_path)
+    seen = stub(monkeypatch, import_run, ExitCode.OK)
+
+    assert commands.cmd_import(["run.tar"]) == ExitCode.OK
+
+    assert seen == [((str(tmp_path / "run.tar"),), {})]
+
+
 # --- which commands look for the workspace root --------------------------------------
 
 
@@ -196,6 +252,8 @@ def test_check_passes_the_experiment_and_every_toolchain(monkeypatch, entered):
         (commands.cmd_rebuild, rebuild, ["20261209-031500"]),
         (commands.cmd_diff, diff, ["20261209-031500", "20261210-080000"]),
         (commands.cmd_check, check, ["exp-x", "v4.29.0"]),
+        (commands.cmd_export, export_run, ["20261209-031500"]),
+        (commands.cmd_import, import_run, ["run.tar"]),
         (commands.cmd_doctor, doctor, []),
         (commands.cmd_list, list_runs, ["runs"]),
         (commands.cmd_list, list_experiments, ["experiments"]),
@@ -225,7 +283,19 @@ def test_doctor_result_is_returned(monkeypatch, entered):
 
 
 def test_every_registered_command_is_callable_with_a_list():
-    assert set(commands.COMMANDS) == {"init", "mode", "list", "run", "rebuild", "diff", "check", "doctor", "clean"}
+    assert set(commands.COMMANDS) == {
+        "init",
+        "mode",
+        "list",
+        "run",
+        "rebuild",
+        "diff",
+        "check",
+        "export",
+        "import",
+        "doctor",
+        "clean",
+    }
     assert all(callable(handler) for handler in commands.COMMANDS.values())
 
 
