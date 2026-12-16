@@ -68,6 +68,9 @@ def run(run_id, force=False):
         print("  [warn]   The recorded run had uncommitted changes in the project,")
         print("           so its revision alone cannot reproduce it exactly.")
 
+    for line in environment.host_differences(recorded, current):
+        print(f"  [warn]   host {line}")
+
     # After drift handling the two agree, or the user forced it; either way the
     # toolchain the build will use is the one the project asks for now.
     toolchain = current["toolchain"]

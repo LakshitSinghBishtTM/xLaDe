@@ -452,6 +452,84 @@ def test_compare_lists_every_kind_of_drift_at_once():
     assert drift[2].startswith("project revision:")
 
 
+# --- lakefiles and the host -------------------------------------------------------
+
+
+def test_lakefiles_are_hashed_by_name(tmp_path):
+    (tmp_path / "lakefile.toml").write_text('name = "x"\n')
+    (tmp_path / "lakefile.lean").write_text("-- lean\n")
+
+    assert environment.read_lakefiles(str(tmp_path)) == {
+        "lakefile.lean": hashlib.sha256(b"-- lean\n").hexdigest(),
+        "lakefile.toml": hashlib.sha256(b'name = "x"\n').hexdigest(),
+    }
+
+
+def test_a_project_without_lakefiles_has_none(tmp_path):
+    assert environment.read_lakefiles(str(tmp_path)) == {}
+
+
+def test_capture_records_the_lakefiles_and_the_host(tmp_path):
+    exp = _project(tmp_path)
+    (exp / "proj" / "lakefile.toml").write_text('name = "x"\n')
+
+    snapshot = environment.capture(str(exp), {})
+
+    assert list(snapshot["lakefiles"]) == ["lakefile.toml"]
+    assert set(snapshot["host"]) == {"system", "machine", "libc"}
+    json.dumps(snapshot)
+
+
+def test_the_host_names_the_platform(monkeypatch):
+    monkeypatch.setattr(environment.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(environment.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(environment.platform, "libc_ver", lambda: ("glibc", "2.39"))
+    assert environment.read_host() == {"system": "Linux", "machine": "x86_64", "libc": "glibc 2.39"}
+
+
+def test_the_host_without_a_known_libc_has_an_empty_one(monkeypatch):
+    monkeypatch.setattr(environment.platform, "libc_ver", lambda: ("", ""))
+    assert environment.read_host()["libc"] == ""
+
+
+def test_compare_reports_a_changed_lakefile():
+    recorded = _snapshot(lakefiles={"lakefile.toml": "a"})
+    assert environment.compare(recorded, _snapshot(lakefiles={"lakefile.toml": "b"})) == [
+        "lakefile.toml: contents changed"
+    ]
+
+
+def test_compare_reports_lakefiles_appearing_and_disappearing():
+    drift = environment.compare(
+        _snapshot(lakefiles={"lakefile.lean": "a"}), _snapshot(lakefiles={"lakefile.toml": "b"})
+    )
+    assert drift == ["lakefile.lean: was present, now missing", "lakefile.toml: was missing, now present"]
+
+
+def test_compare_does_not_blame_a_run_recorded_before_lakefiles_were_captured():
+    assert environment.compare(_snapshot(), _snapshot(lakefiles={"lakefile.toml": "b"})) == []
+
+
+HOST = {"system": "Linux", "machine": "x86_64", "libc": "glibc 2.39"}
+
+
+def test_the_same_host_has_no_differences():
+    assert environment.host_differences(_snapshot(host=HOST), _snapshot(host=HOST)) == []
+
+
+def test_host_differences_name_what_changed():
+    now = _snapshot(host={**HOST, "machine": "aarch64", "libc": "glibc 2.35"})
+    assert environment.host_differences(_snapshot(host=HOST), now) == [
+        "machine: recorded x86_64, now aarch64",
+        "libc: recorded glibc 2.39, now glibc 2.35",
+    ]
+
+
+def test_a_run_recorded_without_a_host_has_nothing_to_compare():
+    assert environment.host_differences(_snapshot(), _snapshot(host=HOST)) == []
+    assert environment.host_differences(_snapshot(host=HOST), _snapshot()) == []
+
+
 # --- ensure_toolchain -------------------------------------------------------------
 
 

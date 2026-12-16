@@ -196,6 +196,34 @@ def test_rebuild_force_runs_against_the_current_project(lean_workspace, elan):
     assert len(runs.list_ids()) == 2
 
 
+def test_rebuild_stops_when_a_lakefile_changed(lean_workspace, elan, capsys):
+    project = lean_workspace / "experiments/exp-x/proj"
+    (project / "lakefile.toml").write_text('name = "x"\n')
+    run_cli.run("exp-x")
+    first = _only_run_id()
+    (project / "lakefile.toml").write_text('name = "y"\n')
+
+    assert rebuild.run(first) == ExitCode.ENVIRONMENT
+
+    assert "lakefile.toml: contents changed" in capsys.readouterr().out
+    assert runs.list_ids() == [first]
+
+
+def test_rebuild_warns_about_another_host_but_still_runs(lean_workspace, elan, monkeypatch, capsys):
+    monkeypatch.setattr(
+        environment, "read_host", lambda: {"system": "Linux", "machine": "x86_64", "libc": "glibc 2.39"}
+    )
+    run_cli.run("exp-x")
+    monkeypatch.setattr(
+        environment, "read_host", lambda: {"system": "Linux", "machine": "aarch64", "libc": "glibc 2.39"}
+    )
+    capsys.readouterr()
+
+    assert rebuild.run(_only_run_id()) == ExitCode.OK
+
+    assert "[warn]   host machine: recorded x86_64, now aarch64" in capsys.readouterr().out
+
+
 def test_rebuild_never_modifies_the_project(lean_workspace, elan):
     project = lean_workspace / "experiments/exp-x/proj"
     run_cli.run("exp-x")

@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
 import re
 import subprocess
 from importlib import metadata
@@ -32,6 +33,9 @@ _PINNED_TOOLCHAIN = re.compile(r"^(?:[\w.\-]+/[\w.\-]+:)?(?:v\d[\w.\-]*|nightly-
 
 # Files that mark a directory as a Lake project.
 _PROJECT_MARKERS = ("lean-toolchain", "lake-manifest.json", "lakefile.lean", "lakefile.toml")
+
+# The build files Lake reads. A change to either changes what gets built.
+_LAKEFILES = ("lakefile.lean", "lakefile.toml")
 
 _REV_WIDTH = 12
 
@@ -119,6 +123,24 @@ def read_manifest(project_dir: str) -> dict | None:
     return summary
 
 
+def read_lakefiles(project_dir: str) -> dict[str, str]:
+    """Return the sha256 of each lakefile the project has, keyed by file name."""
+    hashes = {}
+    for name in _LAKEFILES:
+        try:
+            with open(os.path.join(project_dir, name), "rb") as f:
+                hashes[name] = hashlib.sha256(f.read()).hexdigest()
+        except OSError:
+            continue
+    return hashes
+
+
+def read_host() -> dict:
+    """Describe this machine. Prebuilt toolchains and Mathlib caches depend on it."""
+    libc = " ".join(platform.libc_ver()).strip()
+    return {"system": platform.system(), "machine": platform.machine(), "libc": libc}
+
+
 def _git(project_dir: str, *args: str) -> str | None:
     try:
         result = subprocess.run(
@@ -164,9 +186,11 @@ def capture(exp_path: str, config: dict) -> dict:
     project_dir = find_project_dir(exp_path, config)
 
     project_toolchain = manifest = commit = dirty = None
+    lakefiles = {}
     if project_dir is not None:
         project_toolchain = read_project_toolchain(project_dir)
         manifest = read_manifest(project_dir)
+        lakefiles = read_lakefiles(project_dir)
         commit, dirty = read_project_revision(project_dir)
 
     # The project's own file wins: it is what elan and lake actually obey.
@@ -179,8 +203,10 @@ def capture(exp_path: str, config: dict) -> dict:
         "toolchain": toolchain,
         "pinned": is_pinned(toolchain),
         "manifest": manifest,
+        "lakefiles": lakefiles,
         "project_rev": commit,
         "project_dirty": dirty,
+        "host": read_host(),
         "xlade_version": _xlade_version(),
     }
 
@@ -236,10 +262,38 @@ def compare(recorded: dict, current: dict) -> list[str]:
             elif before[name] != after[name]:
                 drift.append(f"package {name}: {_short(before[name])} -> {_short(after[name])}")
 
+    # Runs recorded before lakefiles were captured have nothing to compare.
+    old_lakefiles, new_lakefiles = recorded.get("lakefiles"), current.get("lakefiles")
+    if old_lakefiles is not None and new_lakefiles is not None:
+        for name in sorted(old_lakefiles.keys() | new_lakefiles.keys()):
+            if name not in new_lakefiles:
+                drift.append(f"{name}: was present, now missing")
+            elif name not in old_lakefiles:
+                drift.append(f"{name}: was missing, now present")
+            elif old_lakefiles[name] != new_lakefiles[name]:
+                drift.append(f"{name}: contents changed")
+
     if recorded.get("project_rev") != current.get("project_rev"):
         drift.append(f"project revision: {_short(recorded.get('project_rev'))} -> {_short(current.get('project_rev'))}")
 
     return drift
+
+
+def host_differences(recorded: dict, current: dict) -> list[str]:
+    """
+    Describe how this machine differs from the one a run was recorded on.
+
+    This is not drift: rebuilding on another machine is allowed. It is worth a
+    warning because prebuilt caches and toolchains are tied to the platform.
+    """
+    old, new = recorded.get("host"), current.get("host")
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return []
+    return [
+        f"{key}: recorded {old.get(key)}, now {new.get(key)}"
+        for key in ("system", "machine", "libc")
+        if old.get(key) != new.get(key)
+    ]
 
 
 def parse_toolchain_list(output: str) -> list[str]:
