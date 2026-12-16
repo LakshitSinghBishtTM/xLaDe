@@ -2,7 +2,7 @@
 
 import pytest
 
-from xlade.cli import clean, commands, diff, doctor, init, list_experiments, list_runs, mode, rebuild, run
+from xlade.cli import check, clean, commands, diff, doctor, init, list_experiments, list_runs, mode, rebuild, run
 from xlade.cli.exitcodes import ExitCode
 from xlade.core import workspace
 
@@ -165,6 +165,27 @@ def test_diff_passes_both_run_ids_in_order(monkeypatch, entered):
     assert seen == [(("20261209-031500", "20261210-080000"), {})]
 
 
+# --- check ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("args", [[], ["exp-x"]])
+def test_check_needs_an_experiment_and_at_least_one_toolchain(args, monkeypatch, entered, capsys):
+    seen = stub(monkeypatch, check)
+
+    assert commands.cmd_check(args) == ExitCode.USAGE
+
+    assert "xlade check <experiment-id> <toolchain>..." in capsys.readouterr().out
+    assert seen == [] and entered == []
+
+
+def test_check_passes_the_experiment_and_every_toolchain(monkeypatch, entered):
+    seen = stub(monkeypatch, check, ExitCode.FAILURE)
+
+    assert commands.cmd_check(["exp-x", "v4.29.0", "v4.32.2"]) == ExitCode.FAILURE
+
+    assert seen == [(("exp-x", ["v4.29.0", "v4.32.2"]), {})]
+
+
 # --- which commands look for the workspace root --------------------------------------
 
 
@@ -174,6 +195,7 @@ def test_diff_passes_both_run_ids_in_order(monkeypatch, entered):
         (commands.cmd_run, run, ["exp"]),
         (commands.cmd_rebuild, rebuild, ["20261209-031500"]),
         (commands.cmd_diff, diff, ["20261209-031500", "20261210-080000"]),
+        (commands.cmd_check, check, ["exp-x", "v4.29.0"]),
         (commands.cmd_doctor, doctor, []),
         (commands.cmd_list, list_runs, ["runs"]),
         (commands.cmd_list, list_experiments, ["experiments"]),
@@ -203,7 +225,7 @@ def test_doctor_result_is_returned(monkeypatch, entered):
 
 
 def test_every_registered_command_is_callable_with_a_list():
-    assert set(commands.COMMANDS) == {"init", "mode", "list", "run", "rebuild", "diff", "doctor", "clean"}
+    assert set(commands.COMMANDS) == {"init", "mode", "list", "run", "rebuild", "diff", "check", "doctor", "clean"}
     assert all(callable(handler) for handler in commands.COMMANDS.values())
 
 

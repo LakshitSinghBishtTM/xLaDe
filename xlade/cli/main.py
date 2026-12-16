@@ -45,6 +45,8 @@ def print_help():
       --restore                 Rebuild the recorded revision in a separate copy of the project
       --force                   Rebuild the project as it is now, even if it has drifted
     diff <run-a> <run-b>        Show what changed between two recorded runs
+    check <experiment-id>       Build an experiment under several toolchains and report which fail
+      <toolchain>...            Toolchains to try, such as v4.29.0 or leanprover/lean4:v4.32.2
     doctor                      Check dependencies, workspace state and run history
     clean                       Remove all xLaDe workspace state
     --version                   Show the current version

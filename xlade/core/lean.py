@@ -125,17 +125,19 @@ def run_lake_script(
     script_name: str,
     cwd: str | None = None,
     passthrough: bool = True,
+    env: dict[str, str] | None = None,
 ) -> LeanResult:
     """
     Run `lake script run <script_name>` in the given directory.
 
+    env — extra environment variables, such as ELAN_TOOLCHAIN to pick a toolchain.
     Defaults to passthrough=True so experiment output is visible in the
     terminal during `xlade run`.
     """
     missing = _require("lake")
     if missing is not None:
         return missing
-    return _run(["lake", "script", "run", script_name], cwd=cwd, passthrough=passthrough)
+    return _run(["lake", "script", "run", script_name], cwd=cwd, passthrough=passthrough, env=env)
 
 
 def run_lake_build(

@@ -1,4 +1,4 @@
-from xlade.cli import clean, diff, doctor, init, list_experiments, list_runs, mode, rebuild, run
+from xlade.cli import check, clean, diff, doctor, init, list_experiments, list_runs, mode, rebuild, run
 from xlade.cli.exitcodes import ExitCode
 from xlade.core import workspace
 
@@ -69,6 +69,16 @@ def cmd_rebuild(args):
     return _code(rebuild.run(ids[0], force=force, restore=restore))
 
 
+def cmd_check(args):
+    if len(args) < 2:
+        return usage(
+            "xlade check <experiment-id> <toolchain>...",
+            tip="A toolchain looks like v4.29.0 or leanprover/lean4:v4.29.0.",
+        )
+    workspace.enter()
+    return _code(check.run(args[0], args[1:]))
+
+
 def cmd_diff(args):
     if len(args) != 2:
         return usage(
@@ -95,6 +105,7 @@ COMMANDS = {
     "run": cmd_run,
     "rebuild": cmd_rebuild,
     "diff": cmd_diff,
+    "check": cmd_check,
     "doctor": cmd_doctor,
     "clean": cmd_clean,
 }
