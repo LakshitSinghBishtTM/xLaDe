@@ -3,12 +3,19 @@ import tomllib
 
 from xlade.cli import run as run_cli
 from xlade.cli.exitcodes import ExitCode
-from xlade.core import environment, runs
+from xlade.core import environment
+from xlade.core import restore as restoring
+from xlade.core import runs
 
 SEP = "-" * 100
 
 
-def run(run_id, force=False):
+def run(run_id, force=False, restore=False):
+    if restore and force:
+        print("  [error]  --restore and --force cannot be combined.")
+        print("           --restore rebuilds the recorded revision; --force rebuilds the project as it is now.")
+        return ExitCode.USAGE
+
     if not os.path.isdir(".xlade"):
         print("  [error]  Workspace not initialised.")
         print("           Run 'xlade init' in this project.")
@@ -48,17 +55,30 @@ def run(run_id, force=False):
 
     _print_recorded(run_id, exp_id, record, recorded)
 
-    current = environment.capture(exp_path, config)
+    project_dir = None
+    if restore:
+        project_dir = _restore(run_id, config, recorded)
+        if isinstance(project_dir, ExitCode):
+            return project_dir
+
+    current = environment.capture(exp_path, config, project_dir=project_dir)
     drift = environment.compare(recorded, current)
 
     if drift:
         for line in drift:
             print(f"  [drift]  {line}")
         print(f"  {SEP}")
+        if restore:
+            print("  [error]  The recorded revision does not match the recorded run.")
+            print("           The run most likely had uncommitted changes, which no revision can restore.")
+            print()
+            return ExitCode.ENVIRONMENT
         if not force:
             print("  [error]  The project no longer matches the recorded run.")
             print("           xLaDe never modifies Lean projects, so restore the recorded state yourself:")
             print("           the toolchain, manifest or git revision listed above.")
+            if recorded.get("project_rev"):
+                print("           Use --restore to rebuild the recorded revision in a separate copy instead.")
             print("           Use --force to rebuild against the project as it is now.")
             print()
             return ExitCode.ENVIRONMENT
@@ -93,7 +113,57 @@ def run(run_id, force=False):
         print("           This run cannot be reproduced exactly; pin a version in lean-toolchain.")
 
     print(f"  {SEP}")
-    return run_cli.run(exp_id, rebuilt_from=run_id)
+    return run_cli.run(exp_id, rebuilt_from=run_id, project_dir=project_dir)
+
+
+def _entry_builds_where_told(config):
+    """True if the entry script builds in $XLADE_PROJECT_DIR, so it can build a restored copy."""
+    entry = config.get("entry")
+    if config.get("type") != "script-policy" or not isinstance(entry, str):
+        return False
+    try:
+        with open(entry, encoding="utf-8") as f:
+            return restoring.PROJECT_DIR_ENV in f.read()
+    except OSError, UnicodeDecodeError:
+        return False
+
+
+def _restore(run_id, config, recorded):
+    """
+    Recreate the recorded project revision in .xlade/restores/.
+
+    Returns the restored directory, or an ExitCode after printing why that is not possible.
+    """
+    revision = recorded.get("project_rev")
+    if not revision:
+        print("  [error]  This run recorded no project revision, so there is nothing to restore.")
+        print("           Only a project that is its own git checkout, such as a submodule, has one.")
+        print()
+        return ExitCode.ENVIRONMENT
+
+    if not _entry_builds_where_told(config):
+        print("  [error]  This experiment cannot be restored.")
+        print(f"           Its entry script does not use ${restoring.PROJECT_DIR_ENV},")
+        print("           so it would build the live project instead of the restored copy.")
+        print()
+        return ExitCode.CONFIG
+
+    source = restoring.source_for(run_id, recorded.get("project_dir"))
+    if source is None:
+        print("  [error]  The project is not available to restore from.")
+        print("           Check out the project, or import the run's bundle with: xlade import <file>")
+        print()
+        return ExitCode.ENVIRONMENT
+
+    dest = restoring.restore_dir(run_id)
+    print(f"  [info]   Restoring {revision[:12]} from {source}")
+    problem = restoring.project_at(source, revision, dest)
+    if problem:
+        print(f"  [error]  Could not restore the project: {problem}")
+        print()
+        return ExitCode.ENVIRONMENT
+    print(f"  [info]   Restored into {dest}")
+    return dest
 
 
 def _print_recorded(run_id, exp_id, record, recorded):

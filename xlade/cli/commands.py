@@ -58,15 +58,15 @@ def cmd_run(args):
 
 
 def cmd_rebuild(args):
-    force = "--force" in args
-    ids = [a for a in args if a != "--force"]
+    force, restore = "--force" in args, "--restore" in args
+    ids = [a for a in args if a not in ("--force", "--restore")]
     if len(ids) != 1:
         return usage(
-            "xlade rebuild <run-id> [--force]",
+            "xlade rebuild <run-id> [--force | --restore]",
             tip="Run 'xlade list runs' to see recorded runs.",
         )
     workspace.enter()
-    return _code(rebuild.run(ids[0], force=force))
+    return _code(rebuild.run(ids[0], force=force, restore=restore))
 
 
 def cmd_doctor(args):

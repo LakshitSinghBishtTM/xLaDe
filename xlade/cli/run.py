@@ -3,7 +3,7 @@ import time
 import tomllib
 
 from xlade.cli.exitcodes import ExitCode
-from xlade.core import environment, lean, metrics, runs
+from xlade.core import environment, lean, metrics, restore, runs
 
 SEP = "-" * 100
 
@@ -21,7 +21,7 @@ def _is_plain_name(exp_id):
     return exp_id not in ("", ".", "..") and os.path.basename(exp_id) == exp_id
 
 
-def run(exp_id, rebuilt_from=None):
+def run(exp_id, rebuilt_from=None, project_dir=None):
     if not os.path.isdir(".xlade"):
         print("  [error]  Workspace not initialised.")
         print("           Run 'xlade init' in this project.")
@@ -63,7 +63,7 @@ def run(exp_id, rebuilt_from=None):
     timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
     exp_type = config.get("type", "unknown")
     entry = config.get("entry", None)
-    snapshot = environment.capture(exp_path, config)
+    snapshot = environment.capture(exp_path, config, project_dir=project_dir)
 
     print()
     print(f"  Running experiment:  {exp_id}")
@@ -77,7 +77,7 @@ def run(exp_id, rebuilt_from=None):
         print(f"  [warn]   {mismatch}")
         print("           The project's own lean-toolchain is what Lake will use.")
 
-    status = _execute(exp_type, entry, exp_path)
+    status = _execute(exp_type, entry, exp_path, project_dir)
 
     print(f"  {SEP}")
     print(f"  Status: {status}")
@@ -91,13 +91,15 @@ def run(exp_id, rebuilt_from=None):
     return STATUS_EXIT_CODES.get(status, ExitCode.FAILURE)
 
 
-def _execute(exp_type, entry, exp_path):
+def _execute(exp_type, entry, exp_path, project_dir=None):
     if exp_type == "script-policy" and entry:
         if not os.path.isfile(entry):
             print(f"  [error]  Entry script not found: {entry}")
             return "error"
 
-        result = lean.run_script(entry, passthrough=True)
+        # A restored project is handed to the script, which builds there instead of in the live checkout.
+        extra = {"env": {restore.PROJECT_DIR_ENV: os.path.abspath(project_dir)}} if project_dir else {}
+        result = lean.run_script(entry, passthrough=True, **extra)
         return "success" if result else "failed"
 
     if exp_type == "lean-policy" and entry:

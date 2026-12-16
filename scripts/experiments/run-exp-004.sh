@@ -14,6 +14,8 @@ if [ -f "$HOME/.elan/env" ]; then
 fi
 
 PROJECT_DIR="experiments/exp-004-project-proof-1/exp-004-project-proof-1"
+# xlade rebuild --restore builds a restored copy of the project instead.
+PROJECT_DIR="${XLADE_PROJECT_DIR:-$PROJECT_DIR}"
 
 echo "  xLaDe EXP-004: Project Proof 1"
 echo "  ----------------------------------------------------------------------------------------------------"

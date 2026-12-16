@@ -132,6 +132,25 @@ def test_nonzero_exit_is_a_failure_that_keeps_the_exit_code(passthrough, install
     assert result.returncode == 3
 
 
+@pytest.mark.parametrize("passthrough", [True, False])
+def test_env_is_added_to_the_environment_the_process_inherits(passthrough, installed, run_log, monkeypatch):
+    monkeypatch.setenv("KEPT", "yes")
+
+    lean.run_script("run.sh", passthrough=passthrough, env={"XLADE_PROJECT_DIR": "/restored"})
+
+    _, kwargs = run_log.calls[0]
+    assert kwargs["env"]["XLADE_PROJECT_DIR"] == "/restored"
+    assert kwargs["env"]["KEPT"] == "yes"
+
+
+@pytest.mark.parametrize("passthrough", [True, False])
+def test_without_env_the_process_just_inherits_ours(passthrough, installed, run_log):
+    lean.run_script("run.sh", passthrough=passthrough)
+
+    _, kwargs = run_log.calls[0]
+    assert kwargs["env"] is None
+
+
 def test_cwd_is_passed_to_the_process(installed, run_log):
     lean.run_lake_script("x", cwd="experiments/exp-001")
     lean.run_lake_build(cwd="experiments/exp-002")

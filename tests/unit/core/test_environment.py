@@ -361,6 +361,19 @@ def test_capture_reads_the_project(tmp_path):
     assert snapshot["project_rev"] is None and snapshot["project_dirty"] is None
 
 
+def test_capture_can_be_pointed_at_another_copy_of_the_project(tmp_path):
+    exp = _project(tmp_path)
+    copy = tmp_path / "restored"
+    copy.mkdir()
+    (copy / "lean-toolchain").write_text("leanprover/lean4:v4.32.2\n")
+
+    snapshot = environment.capture(str(exp), {}, project_dir=str(copy))
+
+    assert snapshot["project_dir"] == str(copy)
+    assert snapshot["toolchain"] == "leanprover/lean4:v4.32.2"
+    assert snapshot["manifest"] is None
+
+
 def test_capture_prefers_the_project_toolchain_over_the_declared_one(tmp_path):
     exp = _project(tmp_path, toolchain="leanprover/lean4:v4.32.2")
     snapshot = environment.capture(str(exp), {"lean_toolchain": TOOLCHAIN})

@@ -16,12 +16,15 @@ def lean_calls(monkeypatch):
     class State:
         result = lean.LeanResult(success=True, returncode=0)
         calls = []
+        envs = []
 
     state = State()
     state.calls = []
+    state.envs = []
 
-    def script(entry, cwd=None, passthrough=True):
+    def script(entry, cwd=None, passthrough=True, env=None):
         state.calls.append(("script", entry, cwd, passthrough))
+        state.envs.append(env)
         return state.result
 
     def lake_script(name, cwd=None, passthrough=True):
@@ -55,6 +58,22 @@ def test_script_policy_runs_the_entry_script_and_shows_its_output(tmp_project, l
     assert run._execute("script-policy", "check.sh", "experiments/x") == "success"
 
     assert lean_calls.calls == [("script", "check.sh", None, True)]
+
+
+def test_script_policy_tells_the_script_which_project_to_build_when_restored(tmp_project, lean_calls):
+    (tmp_project / "check.sh").write_text("exit 0")
+
+    run._execute("script-policy", "check.sh", "experiments/x", project_dir=".xlade/restores/20261209-031500")
+
+    assert lean_calls.envs == [{"XLADE_PROJECT_DIR": str(tmp_project / ".xlade/restores/20261209-031500")}]
+
+
+def test_script_policy_sets_no_project_dir_for_an_ordinary_run(tmp_project, lean_calls):
+    (tmp_project / "check.sh").write_text("exit 0")
+
+    run._execute("script-policy", "check.sh", "experiments/x")
+
+    assert lean_calls.envs == [None]
 
 
 def test_script_policy_reports_a_failing_script(tmp_project, lean_calls):

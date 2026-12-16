@@ -18,8 +18,8 @@ EXP007 = "experiments/exp-007-and-or/proof"
 def script(cli):
     """Run scripts/experiments/<name> from the project directory; path puts fake tools first."""
 
-    def run(name, path=None):
-        return cli.invoke(["bash", SCRIPTS / name], path=path)
+    def run(name, path=None, env=None):
+        return cli.invoke(["bash", SCRIPTS / name], path=path, env=env)
 
     return run
 
@@ -87,6 +87,20 @@ def test_build_script_passes_when_lake_build_succeeds(script, tmp_project, fake_
 
 
 @pytest.mark.parametrize(("name", "project", "title"), BUILD_SCRIPTS)
+def test_build_script_builds_the_project_xlade_names_instead_of_its_own(
+    script, tmp_project, fake_bin, name, project, title
+):
+    make_project(tmp_project, project)  # the live checkout, which must be left alone
+    restored = make_project(tmp_project, ".xlade/restores/20261209-031500")
+    fake_bin.add("lake", "exit 0")
+
+    result = script(name, path=fake_bin.path, env={"XLADE_PROJECT_DIR": str(restored)})
+
+    assert result.returncode == 0
+    assert fake_bin.calls("lake") == [(str(restored), "build")]
+
+
+@pytest.mark.parametrize(("name", "project", "title"), BUILD_SCRIPTS)
 def test_failed_build_shows_lakes_output_and_keeps_its_exit_code(script, tmp_project, fake_bin, name, project, title):
     make_project(tmp_project, project)
     fake_bin.add("lake", "echo 'compiling Main'\necho 'error: build failed' >&2\nexit 3")
@@ -131,6 +145,21 @@ def test_exp006_runs_build_sh_and_passes(script, tmp_project):
 
     assert result.returncode == 0
     assert "  built it" in result.stdout and "[pass]   build.sh succeeded." in result.stdout
+
+
+def test_exp006_builds_the_project_xlade_names_instead_of_its_own(script, tmp_project):
+    live = make_project(tmp_project, EXP006, files=())
+    (live / "build.sh").write_text("#!/bin/bash\necho 'built the live project'\n")
+    (live / "build.sh").chmod(0o755)
+    restored = make_project(tmp_project, ".xlade/restores/20261209-031500", files=())
+    (restored / "build.sh").write_text("#!/bin/bash\necho 'built the restored copy'\n")
+    (restored / "build.sh").chmod(0o755)
+
+    result = script("run-exp-006.sh", env={"XLADE_PROJECT_DIR": str(restored)})
+
+    assert result.returncode == 0
+    assert "built the restored copy" in result.stdout
+    assert "built the live project" not in result.stdout
 
 
 def test_exp006_reports_a_failed_build_and_keeps_its_exit_code(script, tmp_project):

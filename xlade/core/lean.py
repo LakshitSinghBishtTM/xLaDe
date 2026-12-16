@@ -17,6 +17,7 @@ and populates them in the result.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -60,6 +61,7 @@ def _run(
     cmd: list[str],
     cwd: str | None = None,
     passthrough: bool = False,
+    env: dict[str, str] | None = None,
 ) -> LeanResult:
     """
     Run cmd as a subprocess and return a LeanResult.
@@ -67,10 +69,12 @@ def _run(
     passthrough=True  — output streams directly to terminal; stdout/stderr
                         fields in the result will be empty strings.
     passthrough=False — output is captured and returned in the result.
+    env               — extra environment variables, added to this process's own.
     """
+    full_env = None if env is None else {**os.environ, **env}
     try:
         if passthrough:
-            result = subprocess.run(cmd, cwd=cwd)
+            result = subprocess.run(cmd, cwd=cwd, env=full_env)
             return LeanResult(
                 success=result.returncode == 0,
                 returncode=result.returncode,
@@ -82,6 +86,7 @@ def _run(
             result = subprocess.run(
                 cmd,
                 cwd=cwd,
+                env=full_env,
                 capture_output=True,
                 text=True,
             )
@@ -168,17 +173,19 @@ def run_script(
     entry: str,
     cwd: str | None = None,
     passthrough: bool = True,
+    env: dict[str, str] | None = None,
 ) -> LeanResult:
     """
     Run `bash <entry>` as a script-policy experiment.
 
     entry  — path to the shell script (relative to cwd if cwd is set)
+    env    — extra environment variables for the script
     Defaults to passthrough=True so script output is visible live.
     """
     missing = _require("bash")
     if missing is not None:
         return missing
-    return _run(["bash", entry], cwd=cwd, passthrough=passthrough)
+    return _run(["bash", entry], cwd=cwd, passthrough=passthrough, env=env)
 
 
 def lean_version(passthrough: bool = False) -> LeanResult:

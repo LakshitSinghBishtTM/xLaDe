@@ -8,6 +8,8 @@ if [ -f "$HOME/.elan/env" ]; then
 fi
 
 PROJECT_DIR="experiments/exp-006-teorth-analysis/analysis"
+# xlade rebuild --restore builds a restored copy of the project instead.
+PROJECT_DIR="${XLADE_PROJECT_DIR:-$PROJECT_DIR}"
 DIVIDER="----------------------------------------------------------------------------------------------------"
 
 echo "  xLaDe EXP-006: Lean Companion to Analysis I"

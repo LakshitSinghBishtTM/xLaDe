@@ -180,10 +180,16 @@ def _xlade_version() -> str | None:
         return None
 
 
-def capture(exp_path: str, config: dict) -> dict:
-    """Record the environment an experiment is about to run in."""
+def capture(exp_path: str, config: dict, project_dir: str | None = None) -> dict:
+    """
+    Record the environment an experiment is about to run in.
+
+    The project is found from the experiment unless project_dir names it, as
+    it does for a restored copy.
+    """
     declared = config.get("lean_toolchain", "unspecified")
-    project_dir = find_project_dir(exp_path, config)
+    if project_dir is None:
+        project_dir = find_project_dir(exp_path, config)
 
     project_toolchain = manifest = commit = dirty = None
     lakefiles = {}

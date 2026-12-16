@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 
 import pytest
@@ -287,6 +288,184 @@ def test_rebuild_needs_a_workspace(tmp_project, elan):
     assert rebuild.run("20261209-031500") == ExitCode.ENVIRONMENT
 
 
+# --- restore -------------------------------------------------------------------
+
+
+def _git(project, *args):
+    result = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(project),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            *args,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+@pytest.fixture
+def git_workspace(lean_workspace):
+    """The workspace, with its project under git and a script that reports where it built."""
+    project = lean_workspace / "experiments/exp-x/proj"
+    _git(project, "init", "-q")
+    _git(project, "add", ".")
+    _git(project, "commit", "-q", "-m", "first")
+    (lean_workspace / "ok.sh").write_text(
+        'echo "${XLADE_PROJECT_DIR:-live}" > seen-project-dir\n'
+        'cat "${XLADE_PROJECT_DIR:-experiments/exp-x/proj}/lean-toolchain" > seen-toolchain\n'
+    )
+    return lean_workspace
+
+
+def _move_project_on(workspace):
+    """Commit a new toolchain to the project, so the recorded run has drifted."""
+    project = workspace / "experiments/exp-x/proj"
+    (project / "lean-toolchain").write_text("leanprover/lean4:v4.32.2\n")
+    _git(project, "commit", "-q", "-am", "second")
+
+
+def test_restore_builds_the_recorded_revision_after_the_project_moved_on(git_workspace, elan, capsys):
+    workspace = git_workspace
+    run_cli.run("exp-x")
+    first = _only_run_id()
+    recorded_rev = runs.load(first)["environment"]["project_rev"]
+    _move_project_on(workspace)
+
+    assert rebuild.run(first) == ExitCode.ENVIRONMENT
+    assert "Use --restore" in capsys.readouterr().out
+
+    assert rebuild.run(first, restore=True) == ExitCode.OK
+
+    restored = workspace / ".xlade" / "restores" / first
+    assert (workspace / "seen-project-dir").read_text().strip() == str(restored)
+    assert (workspace / "seen-toolchain").read_text() == TOOLCHAIN + "\n"
+    assert elan.installs == [TOOLCHAIN]
+    assert _git(restored, "rev-parse", "HEAD") == recorded_rev
+
+    second = runs.list_ids()[-1]
+    environment_ = runs.load(second)["environment"]
+    assert runs.load(second)["rebuilt_from"] == first
+    assert environment_["project_dir"] == str(restored.relative_to(workspace))
+    assert environment_["project_rev"] == recorded_rev
+
+
+def test_restore_leaves_the_live_project_alone(git_workspace, elan):
+    workspace = git_workspace
+    run_cli.run("exp-x")
+    _move_project_on(workspace)
+    project = workspace / "experiments/exp-x/proj"
+    head = _git(project, "rev-parse", "HEAD")
+
+    rebuild.run(_only_run_id(), restore=True)
+
+    assert _git(project, "rev-parse", "HEAD") == head
+    assert _git(project, "status", "--porcelain") == ""
+    assert (project / "lean-toolchain").read_text() == "leanprover/lean4:v4.32.2\n"
+
+
+def test_restore_also_works_when_nothing_has_drifted(git_workspace, elan):
+    run_cli.run("exp-x")
+
+    assert rebuild.run(_only_run_id(), restore=True) == ExitCode.OK
+    assert (git_workspace / "seen-project-dir").read_text().strip() != "live"
+
+
+def test_a_plain_run_does_not_tell_the_script_where_to_build(git_workspace):
+    run_cli.run("exp-x")
+    assert (git_workspace / "seen-project-dir").read_text().strip() == "live"
+
+
+def test_restoring_twice_starts_from_a_clean_copy_each_time(git_workspace, elan):
+    run_cli.run("exp-x")
+    first = _only_run_id()
+    assert rebuild.run(first, restore=True) == ExitCode.OK
+    (git_workspace / ".xlade" / "restores" / first / "leftover.txt").write_text("from the last build\n")
+
+    assert rebuild.run(first, restore=True) == ExitCode.OK
+
+    assert not (git_workspace / ".xlade" / "restores" / first / "leftover.txt").exists()
+
+
+def test_restore_and_force_cannot_be_combined(git_workspace, elan, capsys):
+    run_cli.run("exp-x")
+
+    assert rebuild.run(_only_run_id(), force=True, restore=True) == ExitCode.USAGE
+    assert "cannot be combined" in capsys.readouterr().out
+    assert len(runs.list_ids()) == 1
+
+
+def test_restore_needs_a_revision_the_run_recorded(lean_workspace, elan, capsys):
+    run_cli.run("exp-x")  # the project is only a folder here, so no revision of its own
+
+    assert rebuild.run(_only_run_id(), restore=True) == ExitCode.ENVIRONMENT
+    assert "nothing to restore" in capsys.readouterr().out
+
+
+def test_restore_refuses_an_entry_script_that_would_ignore_the_restored_copy(git_workspace, elan, capsys):
+    (git_workspace / "ok.sh").write_text("exit 0\n")
+    run_cli.run("exp-x")
+
+    assert rebuild.run(_only_run_id(), restore=True) == ExitCode.CONFIG
+
+    assert "XLADE_PROJECT_DIR" in capsys.readouterr().out
+    assert not (git_workspace / ".xlade" / "restores").exists()
+    assert elan.installs == []
+
+
+def test_restore_needs_the_project_or_a_bundle_to_restore_from(git_workspace, elan, capsys):
+    run_cli.run("exp-x")
+    shutil.rmtree(git_workspace / "experiments/exp-x/proj")
+
+    assert rebuild.run(_only_run_id(), restore=True) == ExitCode.ENVIRONMENT
+    assert "not available to restore from" in capsys.readouterr().out
+
+
+def test_restore_reports_a_revision_the_project_no_longer_has(git_workspace, elan, capsys):
+    run_cli.run("exp-x")
+    first = _only_run_id()
+    record = runs.load(first)
+    runs.save({**record, "environment": {**record["environment"], "project_rev": "f" * 40}})
+
+    assert rebuild.run(first, restore=True) == ExitCode.ENVIRONMENT
+
+    assert "Could not restore the project" in capsys.readouterr().out
+    assert elan.installs == []
+
+
+def test_restore_refuses_a_run_whose_uncommitted_changes_no_revision_can_restore(git_workspace, elan, capsys):
+    (git_workspace / "experiments/exp-x/proj/lean-toolchain").write_text("leanprover/lean4:v4.32.2\n")
+    run_cli.run("exp-x")
+    first = _only_run_id()
+    assert runs.load(first)["environment"]["project_dirty"] is True
+
+    assert rebuild.run(first, restore=True) == ExitCode.ENVIRONMENT
+
+    out = capsys.readouterr().out
+    assert "[drift]  toolchain:" in out
+    assert "uncommitted changes" in out
+    assert elan.installs == []
+    assert runs.list_ids() == [first]
+
+
+def test_a_run_in_a_restored_copy_does_not_need_the_live_project_to_match(git_workspace, elan):
+    """The live toolchain file is gone entirely; the restored revision still brings its own."""
+    run_cli.run("exp-x")
+    first = _only_run_id()
+    (git_workspace / "experiments/exp-x/proj/lean-toolchain").unlink()
+
+    assert rebuild.run(first, restore=True) == ExitCode.OK
+    assert elan.installs == [TOOLCHAIN]
+
+
 # --- commands ------------------------------------------------------------------
 
 
@@ -312,12 +491,19 @@ def test_dispatch_rebuild_requires_a_run_id(lean_workspace):
     assert dispatch(["rebuild", "--force"]) == ExitCode.USAGE
 
 
-def test_dispatch_rebuild_passes_force_through(lean_workspace, elan, monkeypatch):
+def test_dispatch_rebuild_passes_the_flags_through(lean_workspace, elan, monkeypatch):
     seen = {}
-    monkeypatch.setattr(rebuild, "run", lambda run_id, force=False: seen.update(id=run_id, force=force) or ExitCode.OK)
+    monkeypatch.setattr(
+        rebuild,
+        "run",
+        lambda run_id, force=False, restore=False: seen.update(id=run_id, force=force, restore=restore) or ExitCode.OK,
+    )
 
     assert dispatch(["rebuild", "20261209-031500", "--force"]) == ExitCode.OK
-    assert seen == {"id": "20261209-031500", "force": True}
+    assert seen == {"id": "20261209-031500", "force": True, "restore": False}
+
+    assert dispatch(["rebuild", "20261209-031500", "--restore"]) == ExitCode.OK
+    assert seen == {"id": "20261209-031500", "force": False, "restore": True}
 
 
 def test_dispatch_list_runs(lean_workspace):

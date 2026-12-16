@@ -113,32 +113,34 @@ def test_list_rejects_an_unknown_target(monkeypatch, entered, capsys):
     assert experiments == [] and runs == []
 
 
-# --- rebuild's --force flag -----------------------------------------------------------
+# --- rebuild's flags ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        (["20261209-031500"], ("20261209-031500", False)),
-        (["20261209-031500", "--force"], ("20261209-031500", True)),
-        (["--force", "20261209-031500"], ("20261209-031500", True)),
+        (["20261209-031500"], ("20261209-031500", False, False)),
+        (["20261209-031500", "--force"], ("20261209-031500", True, False)),
+        (["--force", "20261209-031500"], ("20261209-031500", True, False)),
+        (["20261209-031500", "--restore"], ("20261209-031500", False, True)),
+        (["--restore", "20261209-031500"], ("20261209-031500", False, True)),
     ],
 )
-def test_rebuild_reads_the_run_id_and_the_force_flag(args, expected, monkeypatch, entered):
+def test_rebuild_reads_the_run_id_and_the_flags(args, expected, monkeypatch, entered):
     seen = stub(monkeypatch, rebuild, ExitCode.OK)
 
     assert commands.cmd_rebuild(args) == ExitCode.OK
 
-    assert seen == [((expected[0],), {"force": expected[1]})]
+    assert seen == [((expected[0],), {"force": expected[1], "restore": expected[2]})]
 
 
-@pytest.mark.parametrize("args", [[], ["--force"], ["a", "b"], ["a", "b", "--force"]])
+@pytest.mark.parametrize("args", [[], ["--force"], ["--restore"], ["a", "b"], ["a", "b", "--force"]])
 def test_rebuild_needs_exactly_one_run_id(args, monkeypatch, entered, capsys):
     seen = stub(monkeypatch, rebuild)
 
     assert commands.cmd_rebuild(args) == ExitCode.USAGE
 
-    assert "xlade rebuild <run-id> [--force]" in capsys.readouterr().out
+    assert "xlade rebuild <run-id> [--force | --restore]" in capsys.readouterr().out
     assert seen == [] and entered == []
 
 

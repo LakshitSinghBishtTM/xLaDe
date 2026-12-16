@@ -41,7 +41,9 @@ def print_help():
     list experiments            Discover available experiments
     list runs                   Show recorded runs
     run <experiment-id>         Run an experiment
-    rebuild <run-id> [--force]  Recreate the environment of a recorded run and run it again
+    rebuild <run-id>            Recreate the environment of a recorded run and run it again
+      --restore                 Rebuild the recorded revision in a separate copy of the project
+      --force                   Rebuild the project as it is now, even if it has drifted
     doctor                      Check dependencies, workspace state and run history
     clean                       Remove all xLaDe workspace state
     --version                   Show the current version
