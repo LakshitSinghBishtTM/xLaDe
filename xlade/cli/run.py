@@ -21,7 +21,12 @@ def _is_plain_name(exp_id):
     return exp_id not in ("", ".", "..") and os.path.basename(exp_id) == exp_id
 
 
-def run(exp_id, rebuilt_from=None, project_dir=None):
+def load_experiment(exp_id):
+    """
+    Find an experiment and check that it may run in the current mode.
+
+    Returns (config, exp_path, mode), or an ExitCode after printing why it cannot run.
+    """
     if not os.path.isdir(".xlade"):
         print("  [error]  Workspace not initialised.")
         print("           Run 'xlade init' in this project.")
@@ -58,6 +63,15 @@ def run(exp_id, rebuilt_from=None, project_dir=None):
         print(f"  [error]  Experiment '{exp_id}' is not allowed in mode: {current_mode}")
         print(f"           Allowed modes: {', '.join(allowed_modes)}")
         return ExitCode.FAILURE
+
+    return config, exp_path, current_mode
+
+
+def run(exp_id, rebuilt_from=None, project_dir=None):
+    loaded = load_experiment(exp_id)
+    if isinstance(loaded, ExitCode):
+        return loaded
+    config, exp_path, current_mode = loaded
 
     lean_toolchain = config.get("lean_toolchain", "unspecified")
     timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
