@@ -1,0 +1,238 @@
+"""
+The whole tool against real Lean: a tiny pinned project that is built, drifts, is restored, checked and carried away.
+
+Needs elan on PATH, and installs the toolchain below on demand; without elan every test here is skipped.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from tests.helpers import write_script
+from xlade.cli.exitcodes import ExitCode
+from xlade.core import environment
+
+TOOLCHAIN = "leanprover/lean4:v4.29.0"
+
+ELAN = shutil.which("elan")
+# xlade runs with a throwaway HOME, so it has to be told where elan really lives.
+ELAN_HOME = os.environ.get("ELAN_HOME") or os.path.join(os.path.expanduser("~"), ".elan")
+
+pytestmark = [pytest.mark.slow, pytest.mark.skipif(ELAN is None, reason="elan is not installed")]
+
+GOOD = "theorem tiny : 1 + 1 = 2 := rfl\n"
+BROKEN = "theorem tiny : 1 + 1 = 3 := rfl\n"
+
+BUILD_SCRIPT = """\
+set -e
+PROJECT_DIR="${XLADE_PROJECT_DIR:-experiments/exp-tiny/tiny}"
+cd "$PROJECT_DIR"
+lake build
+"""
+
+EXPERIMENT = f"""\
+id = "EXP-TINY"
+name = "Tiny"
+type = "script-policy"
+allowed_modes = ["experimental"]
+lean_toolchain = "{TOOLCHAIN}"
+entry = "scripts/build-tiny.sh"
+"""
+
+
+@pytest.fixture(scope="module", autouse=True)
+def toolchain():
+    outcome = environment.ensure_toolchain(TOOLCHAIN)
+    if outcome not in ("present", "installed"):
+        pytest.skip(f"{TOOLCHAIN} is not available: {outcome}")
+
+
+@pytest.fixture
+def xlade(cli):
+    """Run the real program, with real elan and lake on its PATH."""
+    path = f"{os.path.join(ELAN_HOME, 'bin')}:{os.path.dirname(ELAN)}"
+
+    def run(*args, cwd=None):
+        return cli.run(*args, cwd=cwd, path=path, env={"ELAN_HOME": ELAN_HOME})
+
+    run.path = path
+    return run
+
+
+def git(repo, *args):
+    result = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            *args,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def make_workspace(root, xlade, with_project=True):
+    """An initialised workspace with the tiny experiment, and its project as a git repository if asked."""
+    exp = root / "experiments" / "exp-tiny"
+    exp.mkdir(parents=True)
+    (exp / "experiment.toml").write_text(EXPERIMENT)
+    write_script(root / "scripts" / "build-tiny.sh", BUILD_SCRIPT)
+    assert xlade("init", cwd=root).returncode == 0
+    assert xlade("mode", "experimental", cwd=root).returncode == 0
+    if not with_project:
+        return None
+
+    project = exp / "tiny"
+    project.mkdir()
+    (project / "lean-toolchain").write_text(TOOLCHAIN + "\n")
+    (project / "lakefile.toml").write_text('name = "tiny"\ndefaultTargets = ["Tiny"]\n\n[[lean_lib]]\nname = "Tiny"\n')
+    (project / "Tiny.lean").write_text(GOOD)
+    (project / ".gitignore").write_text(".lake/\n")
+    # Lake writes lake-manifest.json on the first build; real projects commit it, so this one does too.
+    built = subprocess.run(
+        ["lake", "build"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "ELAN_HOME": ELAN_HOME},
+    )
+    assert built.returncode == 0, built.stdout + built.stderr
+    git(project, "init", "-q")
+    git(project, "add", ".")
+    git(project, "commit", "-q", "-m", "tiny project")
+    return project
+
+
+def commit_source(project, source, message):
+    (project / "Tiny.lean").write_text(source)
+    git(project, "commit", "-q", "-am", message)
+
+
+def run_ids(root):
+    return sorted(name.removesuffix(".json") for name in os.listdir(root / ".xlade" / "runs"))
+
+
+@pytest.fixture
+def tiny(tmp_project, xlade):
+    return tmp_project, make_workspace(tmp_project, xlade)
+
+
+# --- run, drift and restore ----------------------------------------------------------------------
+
+
+def test_a_real_run_is_recorded_and_rebuilds_with_nothing_changed(tiny, xlade):
+    root, project = tiny
+
+    first = xlade("run", "exp-tiny")
+    assert first.returncode == ExitCode.OK, first.stdout
+    assert "Build completed successfully" in first.stdout
+
+    (run_id,) = run_ids(root)
+    again = xlade("rebuild", run_id)
+    assert again.returncode == ExitCode.OK, again.stdout
+    assert f"Toolchain {TOOLCHAIN}: present" in again.stdout
+    assert len(run_ids(root)) == 2
+
+
+def test_a_project_that_moved_on_is_refused_and_then_rebuilt_as_it_was(tiny, xlade):
+    root, project = tiny
+    assert xlade("run", "exp-tiny").returncode == 0
+    (run_id,) = run_ids(root)
+    recorded_rev = git(project, "rev-parse", "HEAD")
+    commit_source(project, BROKEN, "break it")
+    live_head = git(project, "rev-parse", "HEAD")
+
+    refused = xlade("rebuild", run_id)
+    assert refused.returncode == ExitCode.ENVIRONMENT
+    assert "[drift]  project revision:" in refused.stdout and "--restore" in refused.stdout
+
+    restored = xlade("rebuild", run_id, "--restore")
+    assert restored.returncode == ExitCode.OK, restored.stdout
+    assert "Build completed successfully" in restored.stdout
+
+    copy = root / ".xlade" / "restores" / run_id
+    assert git(copy, "rev-parse", "HEAD") == recorded_rev
+    assert (copy / "Tiny.lean").read_text() == GOOD
+    assert git(project, "rev-parse", "HEAD") == live_head  # the live project is the broken one, untouched
+    assert (project / "Tiny.lean").read_text() == BROKEN
+
+
+# --- diff and check ------------------------------------------------------------------------------
+
+
+def test_diff_shows_what_changed_between_a_passing_and_a_failing_run(tiny, xlade):
+    root, project = tiny
+    assert xlade("run", "exp-tiny").returncode == 0
+    commit_source(project, BROKEN, "break it")
+    assert xlade("run", "exp-tiny").returncode == ExitCode.FAILURE
+    passing, failing = run_ids(root)
+
+    result = xlade("diff", passing, failing)
+
+    assert result.returncode == ExitCode.OK
+    assert "[diff]   status: success -> failed" in result.stdout
+    assert "[diff]   project revision:" in result.stdout
+    assert "toolchain" not in result.stdout
+
+
+def test_check_passes_a_good_project_and_shows_lakes_error_for_a_broken_one(tiny, xlade):
+    root, project = tiny
+
+    good = xlade("check", "exp-tiny", "v4.29.0")
+    assert good.returncode == ExitCode.OK, good.stdout
+    assert f"[pass]   {TOOLCHAIN}" in good.stdout
+
+    commit_source(project, BROKEN, "break it")
+    bad = xlade("check", "exp-tiny", "v4.29.0")
+    assert bad.returncode == ExitCode.FAILURE
+    assert f"[fail]   {TOOLCHAIN}" in bad.stdout
+    assert re.search(r"error: .*Tiny\.lean", bad.stdout)
+    assert f"First failure: {TOOLCHAIN}" in bad.stdout
+    assert run_ids_or_none(root) == []
+
+
+def run_ids_or_none(root):
+    """Checking records nothing, so there may not even be a runs directory."""
+    return run_ids(root) if (root / ".xlade" / "runs").is_dir() else []
+
+
+# --- carrying a run away -------------------------------------------------------------------------
+
+
+def test_an_exported_run_is_rebuilt_in_a_workspace_that_has_no_copy_of_the_project(tiny, xlade, tmp_path):
+    root, project = tiny
+    assert xlade("run", "exp-tiny").returncode == 0
+    (run_id,) = run_ids(root)
+    commit_source(project, BROKEN, "break it")
+
+    exported = xlade("export", run_id, str(tmp_path / "run.tar"))
+    assert exported.returncode == ExitCode.OK, exported.stdout
+
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    make_workspace(elsewhere, xlade, with_project=False)
+    assert not (elsewhere / "experiments" / "exp-tiny" / "tiny").exists()
+
+    imported = xlade("import", str(tmp_path / "run.tar"), cwd=elsewhere)
+    assert imported.returncode == ExitCode.OK, imported.stdout
+
+    rebuilt = xlade("rebuild", run_id, "--restore", cwd=elsewhere)
+    assert rebuilt.returncode == ExitCode.OK, rebuilt.stdout
+    assert "Build completed successfully" in rebuilt.stdout
+
+    imported_id, rebuilt_id = run_ids(elsewhere)
+    assert imported_id == run_id
+    same = xlade("diff", imported_id, rebuilt_id, cwd=elsewhere)
+    assert "[same]   Both runs used the same environment." in same.stdout

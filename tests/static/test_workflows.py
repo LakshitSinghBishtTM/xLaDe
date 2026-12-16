@@ -27,7 +27,7 @@ def top_level_block(text, key):
 
 
 def test_the_expected_workflows_exist():
-    assert set(IDS) == {"cd", "ci", "formatting", "mirror", "pypi", "sourceforge", "tests"}
+    assert set(IDS) == {"cd", "ci", "formatting", "lean", "mirror", "pypi", "sourceforge", "tests"}
 
 
 @pytest.mark.parametrize("path", WORKFLOWS, ids=IDS)
@@ -59,6 +59,7 @@ def test_write_access_is_granted_per_job_and_only_where_needed():
         "cd": ["contents: write"],
         "ci": [],
         "formatting": [],
+        "lean": [],
         "mirror": [],
         "pypi": ["id-token: write"],
         "sourceforge": [],
@@ -143,6 +144,28 @@ def test_formatting_workflow_runs_the_three_checkers_the_contributing_guide_name
     text = text_of("formatting")
     for command in ("isort --check-only .", "black --check .", "flake8 ."):
         assert command in text
+
+
+def test_lean_workflow_tests_on_every_change_and_runs_the_long_experiments_only_on_a_schedule():
+    text = text_of("lean")
+    assert "pull_request:" in text and "branches: [ main ]" in text
+    assert "schedule:\n    - cron:" in text
+
+    quick, long = text.split("\n  experiments:\n")
+    assert "if: github.event_name != 'schedule'" in quick
+    assert "tests/system/test_real_lean.py" in quick and "tests/integration/test_elan_real.py" in quick
+    assert "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in long
+    assert "submodules: recursive" in long
+
+
+def test_the_scheduled_experiments_are_real_ones_and_the_matrix_reaches_the_shell_through_env():
+    text = text_of("lean")
+    (listed,) = re.findall(r"experiment: \[(.*)\]", text)
+
+    for name in listed.split(", "):
+        assert (REPO_ROOT / "experiments" / name / "experiment.toml").is_file(), f"{name} is not an experiment"
+    assert 'xlade run "$EXPERIMENT"' in text
+    assert "run: xlade run ${{" not in text and 'run "${{' not in text
 
 
 @pytest.mark.parametrize("name", ["cd", "pypi"])
