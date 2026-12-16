@@ -70,6 +70,11 @@ def test_compare_reports_toolchain_change():
     assert drift == [f"toolchain: recorded {TOOLCHAIN}, now leanprover/lean4:v4.32.2"]
 
 
+def test_compare_can_call_the_two_snapshots_something_else():
+    drift = environment.compare(_snapshot(), _snapshot(toolchain="v4.32.2"), names=("run A", "run B"))
+    assert drift == [f"toolchain: run A {TOOLCHAIN}, run B v4.32.2"]
+
+
 def test_compare_names_the_package_whose_revision_moved():
     now = _snapshot(
         manifest={
@@ -535,6 +540,13 @@ def test_host_differences_name_what_changed():
     assert environment.host_differences(_snapshot(host=HOST), now) == [
         "machine: recorded x86_64, now aarch64",
         "libc: recorded glibc 2.39, now glibc 2.35",
+    ]
+
+
+def test_host_differences_can_call_the_two_snapshots_something_else():
+    now = _snapshot(host={**HOST, "system": "Darwin"})
+    assert environment.host_differences(_snapshot(host=HOST), now, names=("run A", "run B")) == [
+        "system: run A Linux, run B Darwin"
     ]
 
 

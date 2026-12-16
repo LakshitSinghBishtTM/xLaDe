@@ -236,12 +236,13 @@ def _short(rev: str | None) -> str:
     return rev[:_REV_WIDTH] if rev else "none"
 
 
-def compare(recorded: dict, current: dict) -> list[str]:
+def compare(recorded: dict, current: dict, names: tuple[str, str] = ("recorded", "now")) -> list[str]:
     """
     Compare a recorded snapshot against a fresh one.
 
     Returns one human-readable line per difference; an empty list means the
-    environment matches what was recorded.
+    environment matches what was recorded. names says how to call the two
+    snapshots in those lines.
     """
     drift = []
 
@@ -249,7 +250,7 @@ def compare(recorded: dict, current: dict) -> list[str]:
         drift.append("project directory not found (is the submodule checked out?)")
 
     if recorded.get("toolchain") != current.get("toolchain"):
-        drift.append(f"toolchain: recorded {recorded.get('toolchain')}, now {current.get('toolchain')}")
+        drift.append(f"toolchain: {names[0]} {recorded.get('toolchain')}, {names[1]} {current.get('toolchain')}")
 
     old, new = recorded.get("manifest"), current.get("manifest")
     if (old is None) != (new is None):
@@ -285,18 +286,19 @@ def compare(recorded: dict, current: dict) -> list[str]:
     return drift
 
 
-def host_differences(recorded: dict, current: dict) -> list[str]:
+def host_differences(recorded: dict, current: dict, names: tuple[str, str] = ("recorded", "now")) -> list[str]:
     """
     Describe how this machine differs from the one a run was recorded on.
 
     This is not drift: rebuilding on another machine is allowed. It is worth a
     warning because prebuilt caches and toolchains are tied to the platform.
+    names says how to call the two snapshots in the lines returned.
     """
     old, new = recorded.get("host"), current.get("host")
     if not isinstance(old, dict) or not isinstance(new, dict):
         return []
     return [
-        f"{key}: recorded {old.get(key)}, now {new.get(key)}"
+        f"{key}: {names[0]} {old.get(key)}, {names[1]} {new.get(key)}"
         for key in ("system", "machine", "libc")
         if old.get(key) != new.get(key)
     ]

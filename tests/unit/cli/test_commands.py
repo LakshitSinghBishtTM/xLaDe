@@ -2,7 +2,7 @@
 
 import pytest
 
-from xlade.cli import clean, commands, doctor, init, list_experiments, list_runs, mode, rebuild, run
+from xlade.cli import clean, commands, diff, doctor, init, list_experiments, list_runs, mode, rebuild, run
 from xlade.cli.exitcodes import ExitCode
 from xlade.core import workspace
 
@@ -144,6 +144,27 @@ def test_rebuild_needs_exactly_one_run_id(args, monkeypatch, entered, capsys):
     assert seen == [] and entered == []
 
 
+# --- diff -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("args", [[], ["20261209-031500"], ["a", "b", "c"]])
+def test_diff_needs_exactly_two_run_ids(args, monkeypatch, entered, capsys):
+    seen = stub(monkeypatch, diff)
+
+    assert commands.cmd_diff(args) == ExitCode.USAGE
+
+    assert "xlade diff <run-a> <run-b>" in capsys.readouterr().out
+    assert seen == [] and entered == []
+
+
+def test_diff_passes_both_run_ids_in_order(monkeypatch, entered):
+    seen = stub(monkeypatch, diff, ExitCode.OK)
+
+    assert commands.cmd_diff(["20261209-031500", "20261210-080000"]) == ExitCode.OK
+
+    assert seen == [(("20261209-031500", "20261210-080000"), {})]
+
+
 # --- which commands look for the workspace root --------------------------------------
 
 
@@ -152,6 +173,7 @@ def test_rebuild_needs_exactly_one_run_id(args, monkeypatch, entered, capsys):
     [
         (commands.cmd_run, run, ["exp"]),
         (commands.cmd_rebuild, rebuild, ["20261209-031500"]),
+        (commands.cmd_diff, diff, ["20261209-031500", "20261210-080000"]),
         (commands.cmd_doctor, doctor, []),
         (commands.cmd_list, list_runs, ["runs"]),
         (commands.cmd_list, list_experiments, ["experiments"]),
@@ -181,7 +203,7 @@ def test_doctor_result_is_returned(monkeypatch, entered):
 
 
 def test_every_registered_command_is_callable_with_a_list():
-    assert set(commands.COMMANDS) == {"init", "mode", "list", "run", "rebuild", "doctor", "clean"}
+    assert set(commands.COMMANDS) == {"init", "mode", "list", "run", "rebuild", "diff", "doctor", "clean"}
     assert all(callable(handler) for handler in commands.COMMANDS.values())
 
 

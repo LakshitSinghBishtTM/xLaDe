@@ -1,4 +1,4 @@
-from xlade.cli import clean, doctor, init, list_experiments, list_runs, mode, rebuild, run
+from xlade.cli import clean, diff, doctor, init, list_experiments, list_runs, mode, rebuild, run
 from xlade.cli.exitcodes import ExitCode
 from xlade.core import workspace
 
@@ -69,6 +69,16 @@ def cmd_rebuild(args):
     return _code(rebuild.run(ids[0], force=force, restore=restore))
 
 
+def cmd_diff(args):
+    if len(args) != 2:
+        return usage(
+            "xlade diff <run-a> <run-b>",
+            tip="Run 'xlade list runs' to see recorded runs.",
+        )
+    workspace.enter()
+    return _code(diff.run(args[0], args[1]))
+
+
 def cmd_doctor(args):
     workspace.enter()
     return _code(doctor.run())
@@ -84,6 +94,7 @@ COMMANDS = {
     "list": cmd_list,
     "run": cmd_run,
     "rebuild": cmd_rebuild,
+    "diff": cmd_diff,
     "doctor": cmd_doctor,
     "clean": cmd_clean,
 }

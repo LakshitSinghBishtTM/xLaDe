@@ -44,6 +44,7 @@ def print_help():
     rebuild <run-id>            Recreate the environment of a recorded run and run it again
       --restore                 Rebuild the recorded revision in a separate copy of the project
       --force                   Rebuild the project as it is now, even if it has drifted
+    diff <run-a> <run-b>        Show what changed between two recorded runs
     doctor                      Check dependencies, workspace state and run history
     clean                       Remove all xLaDe workspace state
     --version                   Show the current version
