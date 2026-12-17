@@ -1,0 +1,18 @@
+id = "EXP-008"
+name = "Mechanized Proof Lifecycle & Non-Interference Specification"
+type = "lean-policy"
+status = "active"
+allowed_modes = ["experimental", "stable"]
+lean_toolchain = "leanprover/lean4:v4.29.0"
+entry = "XladeSpec.lean"
+description = "Machine-checked Lean 4 formalization of the Elaborator-Kernel Factorisation, Four-Class Proof Mortality Calculus, Iterated Shim-Bisection Soundness, and Workspace Observational Non-Interference."
+scope = "repository"
+enforcement = "lean"
+
+[provenance]
+created = "2026-12-17"
+author = "Lakshit Singh Bisht"
+
+[policy]
+success_criteria = "zero-sorry kernel compilation and leanchecker replay"
+failure_criteria = "non-zero exit status or presence of sorryAx"
