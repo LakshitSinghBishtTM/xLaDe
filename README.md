@@ -9,44 +9,35 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Model-Hippasus-red" alt="Model">
-  <img src="https://img.shields.io/badge/Version-2.1.0-green" alt="Version">
+  <img src="https://img.shields.io/badge/Version-2.2.0-green" alt="Version">
   <img src="https://img.shields.io/badge/Platform-Linux-blue" alt="Platform">
 </p>
 
 ---
 
-xLaDe is a simple Python-based CLI tool built for executing and preserving Lean 4 projects. It is an ecosystem-level tool, which records the toolchain and other metadata of projects and allows the reconstruction and rebuilding of that exact environment later. 
+xLaDe is a Linux command-line framework for **non-invasive proof lifecycle assurance, reproducibility, and preservation** around the Lean 4 theorem prover.
 
-Lean 4 undergoes rapid development, which can introduce backward-compatibility issues. This problem becomes more difficult as the versions accumulate over time. xLaDe is built to mitigate the practical issues of backward-compatibility problems and improve ecosystem-level tooling for the Lean 4 theorem prover. 
+Lean 4 and its library ecosystem evolve rapidly, causing proofs compiled under one toolchain to break under newer releases (**proof mortality**) or to compile while theorem statements or transitive axiom footprints silently shift. Rather than modifying Lean 4, maintaining a compiler fork, or altering wrapped repositories, xLaDe operates strictly above Lean 4 as an immutable-project orchestration layer:
 
-Instead of directly solving backward-compatibility issues by storing every version of Lean 4 and other tools or providing cross-version compatibility, xLaDe tries to store sufficient environment metadata such as toolchains, dependencies, and other context, and then recreates the environment for running Lean 4 projects upon request, also termed as experiments in xLaDe. In this process, xLaDe does not interfere with Lean 4 work and doesn't change anything in Lean 4 projects. It sits on a layer above Lean 4 and there are no modifications to other layers.
-
-xLaDe is an opinionated tool, and its policies are enforced by workflows and scripts rather than simply being documented.
-
----
-
-## Why not to use xLaDe
-
-- It is still in a developmental stage and not matured yet
-- It breaks on Python 3.13 or earlier
-- We support Linux only, no cross-platform availability is provided
-- It's a CLI tool, there is no GUI or TUI
-- It is a boring tool, there is no groundbreaking magic
+1. **Reproducible Environment Snapshots & Isolated Restoration (`run`, `rebuild`, `export`, `import`):** Captures exact `lean-toolchain` identifiers, `lake-manifest.json` dependency graphs, `lakefile` SHA-256 digests, host ABI context, and Git revisions into atomic run records and portable archives.
+2. **Semantic Kernel Auditing & Proof Capsules (`audit`, `diff`, `export --capsule`):** Inspects compiled `.olean` modules externally via `lake env lean` and replays proofs through `leanchecker` to verify canonical theorem statement digests and transitive axiom footprints (`propext`, `Classical.choice`, `Quot.sound` vs. `sorryAx`, `Lean.ofReduceBool`, custom axioms, `@[extern]`, and `unsafe`).
+3. **Iterated Toolchain Bisection & Zero-Edit Virtual Sysroot Shims (`bisect`):** Locates exact breaking compiler transitions in $O(k \log N)$ steps, classifies diagnostics into an **8-Class Proof Decay Taxonomy**, and tests non-invasive external `-Dweak.*` compatibility overlays without modifying a single file in the target project.
+4. **Perturbation Proof Fragility Index (`fragility`):** Combines static tactic-brittleness scanning with non-invasive Virtual Sysroot chaos perturbations (tightened heartbeat budgets and strict warning/WHNF probes) to score proof mortality risk (`PFI` $\in [0, 1]$) before toolchain upgrades.
+5. **Mechanized Meta-Theory (`EXP-008`):** Includes a zero-`sorry`, `leanchecker`-verified Lean 4 formalization (`experiments/exp-008-formal-spec/XladeSpec.lean`) proving workspace observational non-interference, mode isolation, and bisection soundness.
 
 ---
 
-## Features
+## Scope and Limitations
 
-- Lean projects and experiments runnable via xLaDe CLI
-- Comprehensive environment metadata storage for Lean 4 projects
-- Beginner friendly, with extensive documentation
-- Optimised and lightweight tool
+- Targets Linux (`POSIX`) environments and requires Python `3.14` or later
+- Operates strictly as a CLI orchestration layer above `elan`, `lake`, and `lean` (no GUI/TUI, not a replacement for Lake or a custom theorem prover)
+- Never mutates wrapped Lean 4 project source trees
 
 ---
 
 ## Quick Start
- 
-To install the entire project:
+
+To install the full repository with experiments and formal specifications:
 
 ```sh
 git clone https://github.com/LakshitSinghBishtTM/xLaDe.git
@@ -57,7 +48,7 @@ pip install .
 xlade
 ```
 
-To install the core CLI only, without experiments and other modules:
+To install the standalone CLI package from PyPI:
 
 ```sh
 pip install xlade
@@ -70,23 +61,40 @@ For complete installation instructions, please follow [`docs/install`](docs/inst
 
 ## Usage
 
-You can run xLaDe CLI via terminal.
-
 ```sh
 xlade --help
 xlade init
-xlade run <experiment_id>
+xlade mode experimental
+
+# Execute an experiment and record an audited Semantic Proof Capsule
+xlade run exp-008-formal-spec --audit
+
+# Non-invasively audit theorem statements, transitive axioms, and leanchecker replay
+xlade audit exp-004-project-proof-1
+
+# Binary-search breaking Lean releases and test zero-edit compatibility shims
+xlade bisect exp-004-project-proof-1 v4.29.0 v4.34.0 v4.35.0
+
+# Compute the static + perturbation Proof Fragility Index (PFI)
+xlade fragility exp-005-lean4-courses
+
+# Compare environment and semantic axiom/statement drift across runs
 xlade list runs
-xlade rebuild <run_id>
+xlade diff <run_a> <run_b>
+
+# Reconstruct a historical run in an isolated checkout or export a portable bundle
+xlade rebuild <run_id> --restore
+xlade export <run_id> archive.tar --capsule
+xlade import archive.tar
 ```
 
-To add an experiment or a new project, check the [`experiments`](experiments/) directory and follow the instructions carefully.
+To add an experiment or wrap an external Lean 4 project, see [`experiments/README`](experiments/README).
 
 ---
 
-## Example
+## Large-Scale Formalization Example
 
-We provide a compact example of xLaDe running Terence Tao's Analysis project. The output has been trimmed for readability. Users can also add and run their own Lean 4 projects under xLaDe.
+xLaDe wraps both minimal standalone developments and large Mathlib-dependent repositories such as Terence Tao's *Analysis I* companion (`exp-006-teorth-analysis`, 8,310 build jobs):
 
 ```
 $ xlade run exp-006-teorth-analysis
@@ -101,22 +109,7 @@ $ xlade run exp-006-teorth-analysis
   [info]   Project: experiments/exp-006-teorth-analysis/analysis
   [info]   Running: ./build.sh (lake exe cache get && lake build)
   ----------------------------------------------------------------------------------------------------
-  info: downloading https://releases.lean-lang.org/lean4/v4.29.0-rc8/lean-4.29.0-rc8-linux.tar.zst
-  info: mathlib: checking out revision '698d2b68b870f1712040ab0c233d34372d4b56df'
-  info: verso: checking out revision 'b6a5bacc221b260a67d474a2436b89d067ae5f7d'  
-  info: aesop: checking out revision '3426969888a264d3f69b6f30ab50aa11f28eb38d'
   ...
-  ✔ [2/22] Built Cache.Init (167ms)
-  ✔ [3/22] Built Cache.Lean (218ms)
-  ...
-  ✔ [22/22] Built cache:exe (410ms)
-  ℹ [3499/3580] Built Analysis.Tools.ExistsUnique (6.8s)
-  ...
-  ✔ [8303/8310] Built Analysis.MeasureTheory.Section_1_3_2 (11s)
-  ✔ [8304/8310] Built Analysis.MeasureTheory.Section_1_3_3 (2.1s)
-  ✔ [8305/8310] Built Analysis.MeasureTheory.Section_1_3_4 (3.5s)
-  ✔ [8306/8310] Built Analysis.Section_11_9 (9.7s)
-  ✔ [8307/8310] Built Analysis.MeasureTheory.Section_1_3_5 (3.9s)
   ✔ [8308/8310] Built Analysis.Section_11_10 (9.1s)
   ✔ [8309/8310] Built Analysis (2.4s)
   Build completed successfully (8310 jobs).
@@ -125,6 +118,8 @@ $ xlade run exp-006-teorth-analysis
   ----------------------------------------------------------------------------------------------------
   Status: success
 ```
+
+---
 
 ## Distribution
 
@@ -139,22 +134,20 @@ Additional information can be found in [`docs/official_sources`](docs/official_s
 
 ## Project Structure
 
-This is the simplified structure of the xLaDe repository, including only the important core components. 
-
 ```
 xLaDe/
-|-- .github/           CI workflows
-|-- assets/            Cryptographic keys, logo, and torrent
-|-- bin/               Manual CLI entrypoint 
-|-- docs/              Documentation files
-|-- experiments/       Projects wrapped by xLaDe
-|-- metrics/           Experiments and CLI metrics 
-|-- modes/             Modes for xLaDe CLI
-|-- scripts/           Scripts for experiments, CLI and other uses
-|-- security/          Security module
-|-- xlade/             Source code of CLI       
-|-- tests/             Test suite
-|-- tools/             Helper tools for more capabilities
+|-- .github/           CI, security, and release workflows
+|-- assets/            Cryptographic keys, logo, and torrent metadata
+|-- bin/               Manual CLI entrypoint
+|-- docs/              Architecture, governance, and specification docs
+|-- experiments/       Wrapped Lean 4 projects and mechanized EXP-008 spec
+|-- metrics/           Experiment and CLI telemetry documentation
+|-- modes/             Operational mode specifications
+|-- scripts/           Experiment runners and repository automation
+|-- security/          Threat model, trust model, security policy, and DCVEs
+|-- xlade/             Core assurance modules (xlade/core/) and CLI (xlade/cli/)
+|-- tests/             Unit, integration, system, and static test suites
+|-- tools/             Diagnostic humanizer (SQLite) and helper utilities
 |-- README.md          This file
 ```
 
@@ -176,14 +169,14 @@ python -m venv venv
 source venv/bin/activate
 ```
 
-3. Install xLaDe and dependencies
+3. Install xLaDe and development dependencies:
 
 ```bash
 pip install -e .
 pip install pytest isort black flake8
 ```
 
-4. Run test suite and formatting tools
+4. Run test suite and formatting checks:
 
 ```bash
 pytest tests/ -v

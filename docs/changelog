@@ -6,16 +6,26 @@ Note that some changes may be not written here.
 
 ---
 
-## [2.2.0] — 2026-12-xx
+## [2.2.0] — 2026-12-17
 
 ### Highlights
-- `xlade rebuild` recreates the environment of a recorded run
+- `xlade rebuild`, `xlade diff`, `xlade check`, and `xlade export` / `xlade import` complete end-to-end run archival and restoration
+- `xlade audit` adds non-invasive kernel replay (`leanchecker`) and transitive axiom-footprint verification
+- `xlade bisect` adds $O(k \log N)$ iterated toolchain bisection with zero-edit Virtual Sysroot option shims
+- `xlade fragility` computes the static and perturbation Proof Fragility Index (PFI)
+- `EXP-008` adds a zero-gap Lean 4 mechanized formalization (`XladeSpec.lean`) of xLaDe's proof mortality calculus and workspace non-interference
 
 ### Added
-- Every run saves a record in `.xlade/runs/` with the project's toolchain, the dependency revisions from `lake-manifest.json`, and the project's git revision
-- `xlade rebuild <run-id>` checks the project against that record, installs the recorded toolchain with elan, and runs the experiment again (`--force` rebuilds despite drift)
-- `xlade list runs` shows recorded runs
-- `run_id` field in `.xlade/metrics.json`
+- Every run saves a record in `.xlade/runs/` with the project's toolchain, the dependency revisions from `lake-manifest.json`, the lakefile hashes, host metadata, and the project's git revision (`--audit` attaches a Semantic Proof Capsule)
+- `xlade rebuild <run-id>` checks the project against that record, installs the recorded toolchain with elan, and runs the experiment again (`--restore` builds an isolated checkout; `--force` rebuilds despite drift)
+- `xlade diff <run-a> <run-b>` compares run metadata, environment snapshots, and Semantic Proof Capsules (detecting Type-IV silent axiom and statement drift)
+- `xlade check <experiment-id> <toolchain>...` tests an experiment across specified toolchains
+- `xlade audit <experiment-id>` inspects compiled `.olean` declarations, statement SHA-256 digests, transitive axioms (`sorryAx`, `Lean.ofReduceBool`, custom axioms, `@[extern]`, `unsafe`), and `leanchecker` replay without touching project files
+- `xlade bisect <experiment-id> <toolchains>...` binary-searches breaking compiler releases, classifies failures into an 8-class Proof Decay Taxonomy, and applies non-invasive Virtual Sysroot option shims
+- `xlade fragility <experiment-id>` combines static tactic-brittleness scanning with non-invasive Virtual Sysroot chaos perturbations to score proof fragility in `[0, 1]`
+- `xlade export` and `xlade import` pack and unpack portable run archives (`--capsule` embeds `capsule.json`)
+- `EXP-008` (`experiments/exp-008-formal-spec/XladeSpec.lean`) mechanically proves 10 theorems covering proof mortality classification, bisection soundness, and project non-interference
+- `xlade list runs` shows recorded runs and `run_id` links `.xlade/metrics.json` entries to `.xlade/runs/`
 
 ### Changed
 - `xlade run` warns when `experiment.toml` and the project's `lean-toolchain` disagree

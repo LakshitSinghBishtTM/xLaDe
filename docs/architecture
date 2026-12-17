@@ -2,202 +2,143 @@
 
 This document explains the architecture of xLaDe.
 
-xLaDe is a simple python based CLI tool for Linux.
-It is an ecosystem based tool for Lean 4 proof assistant.
+xLaDe is a Linux command-line orchestration framework for the Lean 4 proof assistant.
+It sits strictly above Lean 4 and manages proof reproducibility, semantic auditing, toolchain bisection, fragility prediction, and archival preservation without modifying wrapped Lean 4 projects or Lean's trusted kernel.
 
 ---
 
 ## Core idea
 
-xLaDe adds a small layer above Lean 4.
+Normally, Lean 4 projects are verified directly with `lake build`, which returns exit code 0 if surface elaboration and typechecking succeed under the active environment.
+As Lean 4 and upstream libraries evolve, surface scripts break (proof mortality), or builds succeed while theorem statements or axiom footprints drift silently.
 
-Normally, projects are run on Lean 4 directly for verification.
-xLaDe provides a framework and ecosystem so that the Lean 4 (or any) project can record its environment and then later recreate it easily.
+xLaDe solves these ecosystem-level problems non-invasively from outside the wrapped project:
 
-In this process, xLaDe does not modify project or Lean 4.
-It externally record and saves the project along with its metadata as an experiment.
-Then it can run and build the project later when required.
-
-Along with it, xLaDe provides additional ecosystem help such as external tools for projects.
-The advantage is that users do not need to add any code or anything in their projects to enable this.
-xLaDe automatically wraps all the projects externally without needing any internal change in the project itself. 
+- Environment snapshots capture exact `lean-toolchain` identifiers, `lake-manifest.json` package graphs, `lakefile` digests, host ABI details, and Git revisions into immutable atomic records.
+- Semantic Proof Capsules (`xlade/core/audit.py`) inspect compiled `.olean` modules externally through `lake env lean` and replay declarations through `leanchecker` to record canonical theorem statement hashes and transitive axiom footprints (`propext`, `Classical.choice`, `Quot.sound`, `sorryAx`, `Lean.ofReduceBool`, custom axioms, `@[extern]`, and `unsafe`).
+- Ephemeral Virtual Sysroot Overlays (`xlade/core/shim.py`) inject external `-Dweak.*` compiler options and salted `LEAN_GITHASH` trace keys through `ELAN_TOOLCHAIN` without editing a single byte of the wrapped project or `~/.elan`.
+- Iterated Toolchain Bisection (`xlade/core/bisect.py`) binary-searches ordered Lean releases in $O(k \log N)$ steps, classifies failures into an 8-class Proof Decay Taxonomy (`xlade/core/taxonomy.py`), and automatically recovers Type-II option-recoverable breakages.
+- Perturbation Fragility Analysis (`xlade/core/fragility.py`) combines static tactic-brittleness scanning with non-invasive Virtual Sysroot chaos probes to compute a Proof Fragility Index (PFI) in $[0, 1]$.
 
 ---
 
-## Basic diagram
+## Architectural diagram
 
 ```
-                                                                |----------------------|
-                        |----------------------|    provides    |  Metadata artifacts  |
-            |<--------- |        xLaDe         |  ------------> |     Helper Tools     |
-            |           |----------------------|                | Workflow improvement |
-            |                      |                            |----------------------|
-            |                      | runs                                   |
-            |                      v                                        |
-            |           |----------------------|          improves          |
-       runs |           |       Project        | <--------------------------|
-            |           |----------------------|                            |
-            |                      |                                        |
-            |                      | runs                                   |
-            |                      v                                        |
-            |           |----------------------|          improves          |
-            |---------> |       Lean 4         | <--------------------------|
-                        |----------------------|
+                      +-----------------------------------------------+
+                      |                   xLaDe CLI                   |
+                      | run | rebuild | diff | check | export | import|
+                      |      audit    |    bisect    |   fragility    |
+                      +-----------------------+-----------------------+
+                                              |
+                +-----------------------------+-----------------------------+
+                |                             |                             |
+                v                             v                             v
+    +-----------------------+     +-----------------------+     +-----------------------+
+    |  Snapshot & Bundles   |     | Virtual Sysroot Shims |     |  Semantic Audit Probe |
+    | .xlade/runs/*.json    |     | ELAN_TOOLCHAIN=<vroot>|     |  lake env leanchecker |
+    | project.bundle        |     | LEAN_GITHASH salted   |     |  axiom & type SHA-256 |
+    | capsule.json          |     | -Dweak.* injection    |     |  Type-IV drift check  |
+    +-----------+-----------+     +-----------+-----------+     +-----------+-----------+
+                |                             |                             |
+                +-----------------------------+-----------------------------+
+                                              |
+                                  non-invasive boundary
+                           (project source tree never mutated)
+                                              |
+                                              v
+                      +-----------------------------------------------+
+                      |         Wrapped Lean 4 Project & Lake         |
+                      |            Immutable Lean 4 Kernel            |
+                      +-----------------------------------------------+
 ```
 
 ---
 
-## Major componenets of xLaDe
+## Major components of xLaDe
 
-We explain the components with respect to current implementation.
-Future versions may need to edit this.
-
-The various main components of xLaDe are as follows:
+We explain the components with respect to the v2.2.0 implementation.
 
 1. CLI layer
-2. Experiment layer
-3. Tooling layer
-4. Lean layer
-5. Workflow layer
-6. Docs layer
+2. Core assurance and reproducibility layer
+3. Experiment and formal specification layer
+4. Tooling layer
+5. Workflow and verification layer
+6. Docs and security layer
 
 ---
 
 ## CLI Layer
 
-It includes the CLI provided in xlade/ and bin/.
-xlade/ is pip installable, while bin/ is for manual invokation.
+It includes `xlade/cli/` and `bin/xlade`.
+`xlade/` is pip-installable, while `bin/` supports direct manual invocation.
 
-It provides user a terminal interface with some commands so that user can easily perform many actions such as:
+Each command lives in its own focused module:
 
-- initialising and cleaning workspace
-- selecting a mode
-- checking list of and running experiments
-- viewing status, metrics, and other info
-
-It is the intended way to use xLaDe and is our main focus or main product.
-xLaDe is modular and simple. Most commands have their own module
-
-    |-------|  primary usage   |-------|
-    | User  | ---------------> |  CLI  |
-    |-------|                  |-------|
-
----
-
-## Experiment Layer
-
-It includes the experiments/, projects/, and scripts/experiments/.
-Experiments are the projects based on Lean (or anything user decides) which are run by xLaDe.
-They are the main artifacts of xLaDe.
-To know more about experiments, please read the experiments/README.
-
-Experiments are separated from CLI and have their own structure and usage such as:
-
-- record toolchain and environment metadata
-- versioned commit for reproducibility
-- easy to create and low overhead
-- no restriction on what can be an experiment
-
-Experiment scripts are kept under scripts/experiments/ and provide a central collection of scripts.
-The main reason behind this separation is taht if two or more experiment need same script, so that it can be used easily.
-This removes problem to rewrite same script and reduces friction.
-
-Projects are the experiments which have been initialised but not completed yet.
-They are intended for the users to take help from community to improve and complete them over time.
-
-An experiment run via the CLI and uses script for the completion if needed.
-
-    |-------|       runs       |-------------|    uses          |------------|
-    | User  | ---------------> | Experiment  | ---------------> |    CLI     |
-    |-------|                  |-------------|                  |  Scripts   |
-                                                                | Lean,etc.  |
-                                                                |------------|
+- `init` and `clean` initialise and retract workspace state
+- `mode` switches between `onboarding`, `experimental`, and `stable` governance modes
+- `list` discovers experiments and recorded run histories
+- `run` executes an experiment and atomically records its snapshot (and optional `--audit` capsule)
+- `rebuild` recreates a recorded environment (`--restore` builds an isolated historical checkout)
+- `diff` compares environment, host, and semantic axiom/statement capsules across two runs
+- `check` evaluates an experiment across a list of toolchains
+- `audit` performs non-invasive kernel replay and transitive axiom-footprint verification
+- `bisect` runs $O(k \log N)$ iterated toolchain bisection with zero-edit compatibility shims
+- `fragility` computes the static and chaos-perturbation Proof Fragility Index (PFI)
+- `export` and `import` transfer portable `.tar` run bundles (`run.json`, `project.bundle`, `capsule.json`)
+- `doctor` diagnoses dependencies, workspace state, and run records
 
 ---
 
-# Tooling Layer
+## Core Assurance and Reproducibility Layer
 
-It includes the metrics, modes, scripts/core, and tools/.
-This layer contains the extra tools and helping material which can be useful for the projects.
-The several uses of tooling layer are following:
+It lives in `xlade/core/`:
 
-- Controlling execution of experiments via mode
-- Custom scripts as per experiment
-- External tools for more capabilities
-- Metrics for measuring the performance and comparison
-
-The tooling layer helps xLaDe bring more features and customise it as per the users' needs.
-However, the separation of tools from core of xLaDe makes it better to not have them mandatorily if they are not required by the experiment.
-As some experiments may not need tools, so it depends on context.
-
-    |-------|  primary usage   |-------|       uses for         |------------|
-    | User  | ---------------> |  CLI  | ---------------------> |   Tooling  |
-    |-------|                  |-------|     extra features     |------------|
+- `atomic.py` provides crash-safe atomic file writes
+- `environment.py` captures and diffs project toolchains, manifests, lakefiles, revisions, and host libc/ABI
+- `runs.py` and `metrics.py` manage immutable run records and structured execution history
+- `restore.py` and `bundle.py` reconstruct isolated Git revisions and portable tar archives
+- `lean.py` wraps `lean`, `lake`, and `elan` subprocess execution
+- `audit.py` extracts compiled declaration graphs, statement digests, transitive axioms, and `leanchecker` verdicts
+- `taxonomy.py` classifies Lean compiler diagnostics into 8 formal proof-decay categories
+- `shim.py` constructs Ephemeral Virtual Sysroot Overlays for zero-edit `-D` compiler flag injection
+- `bisect.py` implements iterated binary toolchain bisection across monotone and non-monotone transitions
+- `fragility.py` scores static tactic brittleness and dynamic perturbation survival
 
 ---
 
-# Lean Layer
+## Experiment and Formal Specification Layer
 
-It includes the lakefile.lean, lean toolchains, and other lean 4 things.
-xLaDe is dependent on Lean 4 for proof verification.
-However, we don't improve, customise or change anything in Lean 4.
+It includes `experiments/`, `projects/`, and `scripts/experiments/`.
+Experiments are governed research artifacts described by `experiment.toml` against `experiments/experiment.schema.toml`.
 
-This xLaDe project uses latest stable version of Lean 4.
-However, every experiment defines and uses its own Lean toolchain.
-This separation keeps experiments and xlade toolchains different and doesn't pollute them.
+Experiments include both external wrapped Lean 4 repositories (`EXP-004` minimal arithmetic proofs, `EXP-005` 32-module `lean4-courses`, `EXP-006` Terence Tao's 8,310-job `Analysis I` with Mathlib, `EXP-007` propositional logic) and native `lean-policy` specifications (`EXP-001` proof review and `EXP-008` `XladeSpec.lean`, which mechanically proves xLaDe's 4-class Proof Mortality Calculus, bisection soundness, and workspace observational non-interference in Lean 4 with zero `sorry`s).
 
 ---
 
-# Workflow Layer
+## Tooling Layer
 
-It includes the .github/workflows, tests/, and scripts/extra/.
-These are provided for the betterment of the xLaDe project itself.
-Users are not primarily intended to use them as they don't directly help in users' work.
-
-Github workflows offer help in checking formatting of code, CI, CD, etc.
-
-Tests are essential parts of xLaDe and used for testing various behaviour and mock uses of xLaDe to know of any problems in advance.
-However, tests don't mean that there are 0 bugs and there may be gaps.
-
-Tests live in tests/ and are split by what they need.
-unit/ tests one module at a time with everything around it faked, and its folders (core/, cli/, tools/) mirror the source.
-integration/ uses real files and scripts but calls xLaDe from Python.
-system/ runs the real xlade program and the experiment scripts as subprocesses.
-static/ checks workflows, experiment descriptors and documents against each other and against the code.
-Every test runs with its own temporary HOME, so no test can touch a real ~/.xlade.
-
-scripts/extra provide scripts for miscellaneous purpose, which aren't related directly to core of xLaDe or experiments.
-However, these still need to be relevant to the xLaDe project.
-This ensures that the separation is more precise and helpful to others.
-
-    |-------|  project helper  |-------------|
-    | xLaDe | ---------------> |  workflows  | 
-    |-------|                  |-------------|
-
-    |-------|     no usage     |-------------|
-    | User  | xxxxxxxxxxxxxxxx |  workflows  | 
-    |-------|                  |-------------|
+It includes `metrics/`, `modes/`, and `tools/` (such as `tools/errors/` SQLite-backed Lean diagnostic humanization and `tools/files_extraction/`).
+Tools remain decoupled from core orchestration so experiments only pay for capabilities they use.
 
 ---
 
-# Docs Layer
+## Workflow and Verification Layer
 
-It includes the security/, docs/, README.md, LICENSE and other documentation files.
+It includes `.github/workflows/`, `tests/`, and `scripts/extra/`.
 
-We treat the security and documentation as equally important as the programming part.
-Our security/ directory contains the trust model, threat model and security policy.
-In addition, we release DCVEs (Decentralised Common Vulnerabilities and Exposures) in the security directory for important findings after update.
-This ensures that security measures are updated together and are separated from normal documentation.
+Tests live in `tests/` and are split into four layers, each running inside an isolated throwaway `HOME`:
 
-Documentation of xLaDe is included in the docs/ directory.
-It also includes introductory articles for learning more about the xLaDe.
-Documentation is regularly updated and revised for accuracy and reliability.
-
-This makes xLaDe better in the helping aspect.
+- `unit/` tests individual core, CLI, and tool modules in isolation
+- `integration/` tests multi-module workflows against real files, SQLite, and Git repositories
+- `system/` runs the real `xlade` CLI and real `elan`/`lake`/`leanchecker` toolchains end-to-end
+- `static/` verifies pinned commit SHAs and permissions in CI workflows, experiment schema conformance, and cross-file version/documentation consistency
 
 ---
 
-Each layer above has its own role, however xLaDe work by combining all of these layers and making them work in coherence.
-This architecture may change in future versions.
+## Docs and Security Layer
+
+It includes `security/`, `docs/`, `README.md`, and `LICENSE`.
+`security/` documents the trust model, threat model, security policy, and Decentralised Common Vulnerabilities and Exposures (DCVEs).
 
 ---
