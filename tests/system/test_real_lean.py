@@ -236,3 +236,42 @@ def test_an_exported_run_is_rebuilt_in_a_workspace_that_has_no_copy_of_the_proje
     assert imported_id == run_id
     same = xlade("diff", imported_id, rebuilt_id, cwd=elsewhere)
     assert "[same]   Both runs used the same environment." in same.stdout
+
+
+# --- semantic audit, Type-IV silent mortality, and chaos fragility --------------------------------
+
+
+def test_audit_passes_sound_proof_and_catches_silent_custom_axiom_that_lake_accepts(tiny, xlade):
+    root, project = tiny
+    assert xlade("run", "exp-tiny", "--audit").returncode == ExitCode.OK
+
+    clean_audit = xlade("audit", "exp-tiny")
+    assert clean_audit.returncode == ExitCode.OK, clean_audit.stdout
+    assert "Status: sound" in clean_audit.stdout
+    assert "[pass] leanchecker" in clean_audit.stdout
+
+    # Type-IV Silent Mortality: lake build exits 0, yet a custom false axiom was smuggled in!
+    smuggled = "axiom cheat : 1 + 1 = 3\ntheorem tiny : 1 + 1 = 3 := cheat\n"
+    commit_source(project, smuggled, "smuggle custom axiom")
+    assert xlade("run", "exp-tiny", "--audit").returncode == ExitCode.OK
+
+    flagged = xlade("audit", "exp-tiny")
+    assert flagged.returncode == ExitCode.FAILURE
+    assert "custom_axiom:cheat" in flagged.stdout
+    assert "Status: unsound" in flagged.stdout
+
+    first_id, second_id = run_ids(root)
+    semantic_diff = xlade("diff", first_id, second_id)
+    assert "[diff]   semantic axiom added: cheat" in semantic_diff.stdout
+    assert "[diff]   semantic statement changed: tiny" in semantic_diff.stdout
+
+
+def test_fragility_runs_virtual_sysroot_chaos_probes_without_touching_project(tiny, xlade):
+    root, project = tiny
+    head_before = git(project, "rev-parse", "HEAD")
+
+    frag = xlade("fragility", "exp-tiny")
+    assert frag.returncode == ExitCode.OK, frag.stdout
+    assert "Proof Fragility Index (PFI):" in frag.stdout
+    assert git(project, "rev-parse", "HEAD") == head_before
+    assert git(project, "status", "--porcelain") == ""

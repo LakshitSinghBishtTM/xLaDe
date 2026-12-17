@@ -52,6 +52,8 @@ def run(path):
     print(f"  Experiment:          {exp_id}")
     print(f"  Recorded status:     {record.get('status', 'unknown')}")
     print(f"  Project:             {'included, as a git bundle' if has_project else 'not included'}")
+    if isinstance(record.get("capsule"), dict) and record["capsule"].get("semantic_sha256"):
+        print(f"  Capsule:             included ({record['capsule']['semantic_sha256'][:12]})")
     print(f"  {SEP}")
     if not os.path.isfile(os.path.join("experiments", exp_id, "experiment.toml")):
         print(f"  [warn]   Experiment {exp_id} is not in experiments/ here; a rebuild needs it.")

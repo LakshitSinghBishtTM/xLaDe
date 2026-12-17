@@ -3,7 +3,7 @@ import time
 import tomllib
 
 from xlade.cli.exitcodes import ExitCode
-from xlade.core import environment, lean, metrics, restore, runs
+from xlade.core import audit, environment, lean, metrics, restore, runs
 
 SEP = "-" * 100
 
@@ -67,7 +67,7 @@ def load_experiment(exp_id):
     return config, exp_path, current_mode
 
 
-def run(exp_id, rebuilt_from=None, project_dir=None):
+def run(exp_id, rebuilt_from=None, project_dir=None, with_audit=False):
     loaded = load_experiment(exp_id)
     if isinstance(loaded, ExitCode):
         return loaded
@@ -93,6 +93,21 @@ def run(exp_id, rebuilt_from=None, project_dir=None):
 
     status = _execute(exp_type, entry, exp_path, project_dir)
 
+    capsule = None
+    if with_audit and status == "success":
+        audit_target = project_dir or snapshot.get("project_dir")
+        if audit_target:
+            capsule = audit.audit_project(audit_target, build_if_missing=False)
+            if capsule.get("sound"):
+                print(
+                    f"  [audit]  sound ({capsule['counts']['user_theorems']} theorems, "
+                    f"digest {capsule['semantic_sha256'][:12]})"
+                )
+            elif "error" in capsule:
+                print(f"  [warn]   Semantic audit skipped: {capsule['error']}")
+            else:
+                print(f"  [warn]   Semantic audit flagged hazards: {', '.join(capsule['trust_hazards'])}")
+
     print(f"  {SEP}")
     print(f"  Status: {status}")
     print()
@@ -100,7 +115,7 @@ def run(exp_id, rebuilt_from=None, project_dir=None):
     with open(".xlade/last-run", "w") as f:
         f.write(exp_id + "\n")
 
-    run_id = _write_record(exp_id, current_mode, timestamp, config, status, snapshot, rebuilt_from)
+    run_id = _write_record(exp_id, current_mode, timestamp, config, status, snapshot, rebuilt_from, capsule=capsule)
     _write_metrics(exp_id, current_mode, lean_toolchain, timestamp, config, status, run_id)
     return STATUS_EXIT_CODES.get(status, ExitCode.FAILURE)
 
@@ -134,7 +149,7 @@ def _execute(exp_type, entry, exp_path, project_dir=None):
     return "simulated"
 
 
-def _write_record(exp_id, mode, timestamp, config, status, snapshot, rebuilt_from):
+def _write_record(exp_id, mode, timestamp, config, status, snapshot, rebuilt_from, capsule=None):
     """Save the run record that `xlade rebuild` replays. Returns the run id, or None if it could not be saved."""
     run_id = runs.new_run_id()
     record = {
@@ -148,6 +163,8 @@ def _write_record(exp_id, mode, timestamp, config, status, snapshot, rebuilt_fro
         "rebuilt_from": rebuilt_from,
         "environment": snapshot,
     }
+    if capsule is not None:
+        record["capsule"] = capsule
     try:
         runs.save(record)
     except OSError as e:

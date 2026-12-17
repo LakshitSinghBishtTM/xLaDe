@@ -3,12 +3,15 @@
 import pytest
 
 from xlade.cli import (
+    audit,
+    bisect,
     check,
     clean,
     commands,
     diff,
     doctor,
     export_run,
+    fragility,
     import_run,
     init,
     list_experiments,
@@ -90,6 +93,12 @@ def test_run_passes_the_experiment_id(monkeypatch, entered):
     seen = stub(monkeypatch, run, ExitCode.DEPENDENCY)
     assert commands.cmd_run(["exp-001", "ignored"]) == ExitCode.DEPENDENCY
     assert seen == [(("exp-001",), {})]
+
+
+def test_run_with_audit_flag_enables_semantic_capsule(monkeypatch, entered):
+    seen = stub(monkeypatch, run, ExitCode.OK)
+    assert commands.cmd_run(["exp-001", "--audit"]) == ExitCode.OK
+    assert seen == [(("exp-001",), {"with_audit": True})]
 
 
 def test_list_without_a_target_is_a_usage_error(monkeypatch, entered, capsys):
@@ -219,8 +228,13 @@ def test_export_makes_the_file_name_absolute_before_the_workspace_is_entered(mon
 
     assert commands.cmd_export(["20261209-031500", "out.tar"]) == ExitCode.OK
     assert commands.cmd_export(["20261209-031500"]) == ExitCode.OK
+    assert commands.cmd_export(["20261209-031500", "cap.tar", "--capsule"]) == ExitCode.OK
 
-    assert seen == [(("20261209-031500", str(tmp_path / "out.tar")), {}), (("20261209-031500", None), {})]
+    assert seen == [
+        (("20261209-031500", str(tmp_path / "out.tar")), {}),
+        (("20261209-031500", None), {}),
+        (("20261209-031500", str(tmp_path / "cap.tar")), {"include_capsule": True}),
+    ]
 
 
 @pytest.mark.parametrize("args", [[], ["a", "b"]])
@@ -252,6 +266,9 @@ def test_import_makes_the_file_name_absolute_before_the_workspace_is_entered(mon
         (commands.cmd_rebuild, rebuild, ["20261209-031500"]),
         (commands.cmd_diff, diff, ["20261209-031500", "20261210-080000"]),
         (commands.cmd_check, check, ["exp-x", "v4.29.0"]),
+        (commands.cmd_audit, audit, ["exp-x"]),
+        (commands.cmd_bisect, bisect, ["exp-x", "v4.29.0", "v4.34.0"]),
+        (commands.cmd_fragility, fragility, ["exp-x"]),
         (commands.cmd_export, export_run, ["20261209-031500"]),
         (commands.cmd_import, import_run, ["run.tar"]),
         (commands.cmd_doctor, doctor, []),
@@ -282,6 +299,25 @@ def test_doctor_result_is_returned(monkeypatch, entered):
 # --- registry and easter eggs ---------------------------------------------------------
 
 
+def test_audit_bisect_and_fragility_parse_flags(monkeypatch, entered):
+    seen_audit = stub(monkeypatch, audit, ExitCode.OK)
+    assert commands.cmd_audit(["exp-x", "--fresh", "--toolchain", "v4.29.0", "--json"]) == ExitCode.OK
+    assert seen_audit == [(("exp-x",), {"fresh": True, "toolchain": "v4.29.0", "as_json": True})]
+    assert commands.cmd_audit([]) == ExitCode.USAGE
+    assert commands.cmd_audit(["exp-x", "--toolchain"]) == ExitCode.USAGE
+
+    seen_bisect = stub(monkeypatch, bisect, ExitCode.OK)
+    assert commands.cmd_bisect(["exp-x", "v4.29.0", "v4.34.0", "--no-shim", "--json"]) == ExitCode.OK
+    assert seen_bisect == [(("exp-x", ["v4.29.0", "v4.34.0"]), {"try_shims": False, "as_json": True})]
+    assert commands.cmd_bisect(["exp-x", "v4.29.0"]) == ExitCode.USAGE
+
+    seen_frag = stub(monkeypatch, fragility, ExitCode.OK)
+    assert commands.cmd_fragility(["exp-x", "--static-only", "--toolchain", "v4.35.0", "--json"]) == ExitCode.OK
+    assert seen_frag == [(("exp-x",), {"static_only": True, "toolchain": "v4.35.0", "as_json": True})]
+    assert commands.cmd_fragility([]) == ExitCode.USAGE
+    assert commands.cmd_fragility(["exp-x", "--toolchain"]) == ExitCode.USAGE
+
+
 def test_every_registered_command_is_callable_with_a_list():
     assert set(commands.COMMANDS) == {
         "init",
@@ -291,6 +327,9 @@ def test_every_registered_command_is_callable_with_a_list():
         "rebuild",
         "diff",
         "check",
+        "audit",
+        "bisect",
+        "fragility",
         "export",
         "import",
         "doctor",

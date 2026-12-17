@@ -1,7 +1,7 @@
 import os
 
 from xlade.cli.exitcodes import ExitCode
-from xlade.core import environment, runs
+from xlade.core import audit, environment, runs
 
 SEP = "-" * 100
 NAMES = ("run A", "run B")
@@ -32,6 +32,7 @@ def run(run_a, run_b):
     old, new = first["environment"], second["environment"]
     changes = environment.compare(old, new, names=NAMES)
     changes += [f"host {line}" for line in environment.host_differences(old, new, names=NAMES)]
+    changes += audit.compare_capsules(first.get("capsule"), second.get("capsule"), names=NAMES)
     for line in changes:
         print(f"  [diff]   {line}")
     if not changes:

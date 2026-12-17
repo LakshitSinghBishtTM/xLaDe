@@ -21,6 +21,7 @@ import tarfile
 
 RECORD = "run.json"
 PROJECT = "project.bundle"
+CAPSULE = "capsule.json"
 
 # A run record is a few kilobytes. The limit only stops a hostile bundle from filling memory.
 _MAX_RECORD = 10 * 1024 * 1024
@@ -30,7 +31,12 @@ class BundleError(Exception):
     """The file is not a usable run bundle."""
 
 
-def create(path: str, record: dict, project_bundle: str | None = None) -> None:
+def create(
+    path: str,
+    record: dict,
+    project_bundle: str | None = None,
+    capsule: dict | None = None,
+) -> None:
     """
     Write a bundle to path, which must not exist yet.
 
@@ -45,6 +51,11 @@ def create(path: str, record: dict, project_bundle: str | None = None) -> None:
             tar.addfile(info, io.BytesIO(data))
             if project_bundle is not None:
                 tar.add(project_bundle, arcname=PROJECT, recursive=False)
+            if capsule is not None:
+                cap_bytes = (json.dumps(capsule, indent=2) + "\n").encode()
+                cap_info = tarfile.TarInfo(CAPSULE)
+                cap_info.size = len(cap_bytes)
+                tar.addfile(cap_info, io.BytesIO(cap_bytes))
     except FileExistsError:
         raise
     except BaseException:
@@ -63,7 +74,7 @@ def read(path: str, project_dest: str) -> dict:
     try:
         with tarfile.open(path, "r:") as tar:
             members = {member.name: member for member in tar.getmembers()}
-            extra = sorted(set(members) - {RECORD, PROJECT})
+            extra = sorted(set(members) - {RECORD, PROJECT, CAPSULE})
             if extra:
                 raise BundleError(f"unexpected file in the bundle: {extra[0]}")
             if RECORD not in members or not members[RECORD].isreg():
@@ -77,6 +88,18 @@ def read(path: str, project_dest: str) -> dict:
                 raise BundleError(f"{RECORD} is not valid JSON: {exc}") from exc
             if not isinstance(record, dict):
                 raise BundleError(f"{RECORD} is not a run record")
+
+            capsule_member = members.get(CAPSULE)
+            if capsule_member is not None:
+                if not capsule_member.isreg() or capsule_member.size > _MAX_RECORD:
+                    raise BundleError(f"{CAPSULE} is not a valid capsule file")
+                try:
+                    capsule_data = json.loads(tar.extractfile(capsule_member).read())
+                except ValueError as exc:
+                    raise BundleError(f"{CAPSULE} is not valid JSON: {exc}") from exc
+                if not isinstance(capsule_data, dict):
+                    raise BundleError(f"{CAPSULE} is not a capsule object")
+                record.setdefault("capsule", capsule_data)
 
             project = members.get(PROJECT)
             if project is not None:

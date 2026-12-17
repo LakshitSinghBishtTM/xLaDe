@@ -2,12 +2,12 @@ import os
 import tempfile
 
 from xlade.cli.exitcodes import ExitCode
-from xlade.core import bundle, restore, runs
+from xlade.core import audit, bundle, restore, runs
 
 SEP = "-" * 100
 
 
-def run(run_id, path=None):
+def run(run_id, path=None, include_capsule=False):
     if not os.path.isdir(".xlade"):
         print("  [error]  Workspace not initialised.")
         print("           Run 'xlade init' in this project.")
@@ -37,16 +37,26 @@ def run(run_id, path=None):
         return ExitCode.USAGE
 
     # The scratch directory holds the project checkout and its bundle while the archive is written.
+    capsule = record.get("capsule") if include_capsule else None
+    if include_capsule and capsule is None and recorded.get("project_dir"):
+        candidate_dir = recorded.get("project_dir")
+        if os.path.isdir(candidate_dir):
+            probed = audit.audit_project(candidate_dir, build_if_missing=False)
+            if "error" not in probed:
+                capsule = probed
+
     with tempfile.TemporaryDirectory(dir=".xlade") as scratch:
         project_bundle = _project_bundle(run_id, recorded, scratch)
         if isinstance(project_bundle, ExitCode):
             return project_bundle
-        bundle.create(target, record, project_bundle)
+        bundle.create(target, record, project_bundle, capsule=capsule)
 
     print()
     print(f"  Exported run:        {run_id}")
     print(f"  File:                {target} ({os.path.getsize(target)} bytes)")
     print(f"  Project:             {'included, as a git bundle' if project_bundle else 'not included'}")
+    if include_capsule:
+        print(f"  Capsule:             {'included (capsule.json)' if capsule else 'not available'}")
     print(f"  {SEP}")
     print("  Import it elsewhere with: xlade import <file>")
     print()
