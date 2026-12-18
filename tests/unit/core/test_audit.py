@@ -77,6 +77,7 @@ def test_parse_probe_output_flags_every_type_iv_trust_hazard():
             "DEF\tHack\tHack.raw_ptr\tunsafe\tlocal",
             "THM\tHack\tHack.gap_thm\tTrue\tsorryAx\t\t",
             "THM\tHack\tHack.oracle_thm\tTrue\tLean.ofReduceBool\tHack.c_hook\tHack.raw_ptr",
+            "THM\tHack\tHack.aux_oracle\tTrue\tHack.aux_oracle._native.native_decide.ax_1\t\t",
             "THM\tHack\tHack.smuggled\tFalse\tHack.false_ax\t\t",
         ]
     )
@@ -84,6 +85,8 @@ def test_parse_probe_output_flags_every_type_iv_trust_hazard():
 
     assert "incomplete_proof:sorryAx" in cap["trust_hazards"]
     assert "compiler_oracle:Lean.ofReduceBool" in cap["trust_hazards"]
+    assert "compiler_oracle:Hack.aux_oracle._native.native_decide.ax_1" in cap["trust_hazards"]
+    assert "custom_axiom:Hack.aux_oracle._native.native_decide.ax_1" not in cap["trust_hazards"]
     assert "custom_axiom:Hack.false_ax" in cap["trust_hazards"]
     assert "extern_def:Hack.c_hook" in cap["trust_hazards"]
     assert "extern_dep:Hack.c_hook" in cap["trust_hazards"]

@@ -236,7 +236,7 @@ def classify_axiom(axiom_name: str) -> str:
         return "standard"
     if axiom_name == "sorryAx":
         return "incomplete_gap"
-    if axiom_name in ORACLE_AXIOMS:
+    if axiom_name in ORACLE_AXIOMS or "._native.native_decide." in axiom_name:
         return "oracle"
     return "custom"
 
@@ -301,8 +301,11 @@ def parse_probe_output(raw_output: str, modules: list[str] | None = None) -> dic
             seen_modules.add(mod)
             declared_axioms.append(name)
             axioms_used.add(name)
-            if classify_axiom(name) == "custom":
+            ax_kind = classify_axiom(name)
+            if ax_kind == "custom":
                 hazards.add(f"custom_axiom:{name}")
+            elif ax_kind == "oracle":
+                hazards.add(f"compiler_oracle:{name}")
 
         elif tag == "DEF" and len(parts) >= 5:
             _, mod, name, safety, linkage = parts[:5]
