@@ -2,12 +2,12 @@ import os
 import tempfile
 
 from xlade.cli.exitcodes import ExitCode
-from xlade.core import audit, bundle, restore, runs
+from xlade.core import audit, bundle, replay, restore, runs
 
 SEP = "-" * 100
 
 
-def run(run_id, path=None, include_capsule=False):
+def run(run_id, path=None, include_capsule=False, include_terms=False):
     if not os.path.isdir(".xlade"):
         print("  [error]  Workspace not initialised.")
         print("           Run 'xlade init' in this project.")
@@ -49,7 +49,29 @@ def run(run_id, path=None, include_capsule=False):
         project_bundle = _project_bundle(run_id, recorded, scratch)
         if isinstance(project_bundle, ExitCode):
             return project_bundle
-        bundle.create(target, record, project_bundle, capsule=capsule)
+
+        terms_archive = None
+        terms_manifest = None
+        if include_terms and recorded.get("project_dir") and os.path.isdir(recorded.get("project_dir")):
+            staged_terms = os.path.join(scratch, "terms.ndjson.gz")
+            exp_res = replay.export_project_terms(
+                recorded["project_dir"],
+                out_ndjson_path=staged_terms,
+                source_toolchain=recorded.get("lean_toolchain"),
+                build_if_missing=False,
+            )
+            if exp_res.get("exported"):
+                terms_archive = staged_terms
+                terms_manifest = exp_res.get("raw_manifest_tsv", "")
+
+        bundle.create(
+            target,
+            record,
+            project_bundle,
+            capsule=capsule,
+            terms_archive=terms_archive,
+            terms_manifest=terms_manifest,
+        )
 
     print()
     print(f"  Exported run:        {run_id}")
@@ -57,6 +79,8 @@ def run(run_id, path=None, include_capsule=False):
     print(f"  Project:             {'included, as a git bundle' if project_bundle else 'not included'}")
     if include_capsule:
         print(f"  Capsule:             {'included (capsule.json)' if capsule else 'not available'}")
+    if include_terms:
+        print(f"  Kernel proof terms:  {'included (terms.ndjson.gz)' if terms_archive else 'not available'}")
     print(f"  {SEP}")
     print("  Import it elsewhere with: xlade import <file>")
     print()

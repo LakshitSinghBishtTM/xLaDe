@@ -15,6 +15,7 @@ from xlade.cli import (
     list_runs,
     mode,
     rebuild,
+    replay,
     run,
 )
 from xlade.cli.exitcodes import ExitCode
@@ -113,18 +114,22 @@ def cmd_diff(args):
 
 def cmd_export(args):
     include_capsule = "--capsule" in args
-    rest = [a for a in args if a != "--capsule"]
+    include_terms = "--terms" in args
+    rest = [a for a in args if a not in ("--capsule", "--terms")]
     if not 1 <= len(rest) <= 2:
         return usage(
-            "xlade export <run-id> [file] [--capsule]",
+            "xlade export <run-id> [file] [--capsule] [--terms]",
             tip="Run 'xlade list runs' to see recorded runs.",
         )
     # Entering the workspace changes directory, so file names are made absolute first.
     target = os.path.abspath(rest[1]) if len(rest) == 2 else None
     workspace.enter()
+    kwargs = {}
     if include_capsule:
-        return _code(export_run.run(rest[0], target, include_capsule=True))
-    return _code(export_run.run(rest[0], target))
+        kwargs["include_capsule"] = True
+    if include_terms:
+        kwargs["include_terms"] = True
+    return _code(export_run.run(rest[0], target, **kwargs))
 
 
 def cmd_import(args):
@@ -202,6 +207,66 @@ def cmd_fragility(args):
     return _code(fragility.run(positional[0], static_only=static_only, toolchain=toolchain, as_json=as_json))
 
 
+def cmd_replay(args):
+    run_external = "--external" in args
+    as_json = "--json" in args
+    source_tc = None
+    target_tc = None
+    mode_arg = "all"
+    save_path = None
+    archive_path = None
+    positional = []
+    idx = 0
+    syntax = (
+        "xlade replay (<experiment-id> | --archive <file>) "
+        "[--from <tc>] [--to <tc>] [--mode <overlay|bridged|foundation|all>] "
+        "[--save <file>] [--external] [--json]"
+    )
+    while idx < len(args):
+        token = args[idx]
+        if token in ("--external", "--json"):
+            idx += 1
+        elif token in ("--from", "--to", "--mode", "--save", "--archive"):
+            if idx + 1 >= len(args):
+                return usage(syntax)
+            val = args[idx + 1]
+            if token == "--from":
+                source_tc = val
+            elif token == "--to":
+                target_tc = val
+            elif token == "--mode":
+                mode_arg = val
+            elif token == "--save":
+                save_path = os.path.abspath(val)
+            elif token == "--archive":
+                archive_path = os.path.abspath(val)
+            idx += 2
+        else:
+            positional.append(token)
+            idx += 1
+
+    if (archive_path is None and len(positional) != 1) or (archive_path is not None and positional):
+        return usage(
+            syntax,
+            tip="Exports lean4export 3.1.0 CIC proof terms and replays them directly in a target kernel.",
+        )
+
+    workspace.enter()
+    exp_id = positional[0] if positional else None
+    return _code(
+        replay.run(
+            exp_id=exp_id,
+            source_toolchain=source_tc,
+            target_toolchain=target_tc,
+            mode=mode_arg,
+            run_external=run_external,
+            save_path=save_path,
+            archive_path=archive_path,
+            as_json=as_json,
+        )
+    )
+
+
 def cmd_doctor(args):
     workspace.enter()
     return _code(doctor.run())
@@ -222,6 +287,7 @@ COMMANDS = {
     "audit": cmd_audit,
     "bisect": cmd_bisect,
     "fragility": cmd_fragility,
+    "replay": cmd_replay,
     "export": cmd_export,
     "import": cmd_import,
     "doctor": cmd_doctor,

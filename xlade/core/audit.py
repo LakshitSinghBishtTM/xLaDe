@@ -26,6 +26,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 
 # Standard foundational axioms of Lean 4's Calculus of Inductive Constructions
 # with classical choice, propositional extensionality, and quotients.
@@ -69,12 +70,18 @@ _LEAN_PROBE_SOURCE = """\
 import Lean
 open Lean
 
-partial def collectTrust (env : Environment) (targetSet : Std.HashSet Name) (roots : Array Name) :
-    (Std.HashSet Name × Std.HashSet Name × Std.HashSet Name) := Id.run do
-  let mut visited : Std.HashSet Name := {}
-  let mut axioms : Std.HashSet Name := {}
-  let mut externs : Std.HashSet Name := {}
-  let mut unsafes : Std.HashSet Name := {}
+def nameSetToList (s : NameSet) : List Name := Id.run do
+  let mut out : List Name := []
+  for x in s do
+    out := x :: out
+  return out
+
+partial def collectTrust (env : Environment) (targetSet : NameSet) (roots : Array Name) :
+    (NameSet × NameSet × NameSet) := Id.run do
+  let mut visited : NameSet := NameSet.empty
+  let mut axioms : NameSet := NameSet.empty
+  let mut externs : NameSet := NameSet.empty
+  let mut unsafes : NameSet := NameSet.empty
   let mut stack : Array Name := roots
   while !stack.isEmpty do
     let curr := stack.back!
@@ -105,12 +112,12 @@ partial def collectTrust (env : Environment) (targetSet : Std.HashSet Name) (roo
   return (axioms, externs, unsafes)
 
 def cleanLine (s : String) : String :=
-  s.replace "\\n" " " |>.replace "\\t" " "
+  (s.replace "\\n" " ").replace "\\t" " "
 
 unsafe def main (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
   let targetNames := args.map String.toName
-  let targetSet : Std.HashSet Name := Std.HashSet.ofList targetNames
+  let targetSet : NameSet := targetNames.foldl (fun acc m => acc.insert m) NameSet.empty
   let imports := targetNames.map (fun m => ({ module := m } : Import)) |>.toArray
   let env ← importModules imports {}
   for i in [:env.header.moduleNames.size] do
@@ -122,9 +129,9 @@ unsafe def main (args : List String) : IO UInt32 := do
           match cinfo with
           | .thmInfo v =>
             let (axs, exts, unss) := collectTrust env targetSet #[v.name]
-            let axStr := String.intercalate "," (axs.toList.map Name.toString)
-            let extStr := String.intercalate "," (exts.toList.map Name.toString)
-            let unsStr := String.intercalate "," (unss.toList.map Name.toString)
+            let axStr := String.intercalate "," ((nameSetToList axs).map Name.toString)
+            let extStr := String.intercalate "," ((nameSetToList exts).map Name.toString)
+            let unsStr := String.intercalate "," ((nameSetToList unss).map Name.toString)
             let tyStr := cleanLine (toString v.type)
             IO.println s!"THM\\t{modName}\\t{v.name}\\t{tyStr}\\t{axStr}\\t{extStr}\\t{unsStr}"
           | .axiomInfo v =>
@@ -142,13 +149,26 @@ unsafe def main (args : List String) : IO UInt32 := do
 
 
 def _declared_lean_libs(project_dir: str) -> list[str]:
-    """Extract `lean_lib` target names from `lakefile.lean` when `@[default_target]` was omitted."""
-    lakefile = os.path.join(project_dir, "lakefile.lean")
+    """Extract `lean_lib` target names from `lakefile.lean` or `lakefile.toml`."""
+    found: list[str] = []
+    lakefile_lean = os.path.join(project_dir, "lakefile.lean")
     try:
-        with open(lakefile, encoding="utf-8") as f:
-            return list(dict.fromkeys(_LEAN_LIB_RE.findall(f.read())))
+        with open(lakefile_lean, encoding="utf-8") as f:
+            found.extend(_LEAN_LIB_RE.findall(f.read()))
     except OSError:
-        return []
+        pass
+
+    lakefile_toml = os.path.join(project_dir, "lakefile.toml")
+    try:
+        with open(lakefile_toml, "rb") as f:
+            data = tomllib.load(f)
+        for lib in data.get("lean_lib", []):
+            if isinstance(lib, dict) and isinstance(lib.get("name"), str):
+                found.append(lib["name"])
+    except OSError, tomllib.TOMLDecodeError:
+        pass
+
+    return list(dict.fromkeys(found))
 
 
 def discover_modules(project_dir: str) -> list[str]:
@@ -376,7 +396,12 @@ def run_leanchecker(
         return {"checked": False, "passed": False, "fresh": fresh, "detail": str(exc)}
 
     combined = (result.stdout + "\n" + result.stderr).strip()
-    if result.returncode != 0 and "unknown executable leanchecker" in combined.lower():
+    lowered = combined.lower()
+    if result.returncode != 0 and (
+        "unknown executable leanchecker" in lowered
+        or "does not have the binary" in lowered
+        or "is not installed for the toolchain" in lowered
+    ):
         return {"checked": False, "passed": False, "fresh": fresh, "detail": "leanchecker not bundled with toolchain"}
 
     first_line = combined.splitlines()[0].strip() if combined else "replayed cleanly"
