@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Model-Hippasus-red" alt="Model">
-  <img src="https://img.shields.io/badge/Version-2.2.0-green" alt="Version">
+  <img src="https://img.shields.io/badge/Version-2.3.0-green" alt="Version">
   <img src="https://img.shields.io/badge/Platform-Linux-blue" alt="Platform">
 </p>
 
@@ -23,7 +23,8 @@ Lean 4 and its library ecosystem evolve rapidly, causing proofs compiled under o
 2. **Semantic Kernel Auditing & Proof Capsules (`audit`, `diff`, `export --capsule`):** Inspects compiled `.olean` modules externally via `lake env lean` and replays proofs through `leanchecker` to verify canonical theorem statement digests and transitive axiom footprints (`propext`, `Classical.choice`, `Quot.sound` vs. `sorryAx`, `Lean.ofReduceBool`, custom axioms, `@[extern]`, and `unsafe`).
 3. **Iterated Toolchain Bisection & Zero-Edit Virtual Sysroot Shims (`bisect`):** Locates exact breaking compiler transitions in $O(k \log N)$ steps, classifies diagnostics into an **8-Class Proof Decay Taxonomy**, and tests non-invasive external `-Dweak.*` compatibility overlays without modifying a single file in the target project.
 4. **Perturbation Proof Fragility Index (`fragility`):** Combines static tactic-brittleness scanning with non-invasive Virtual Sysroot chaos perturbations (tightened heartbeat budgets and strict warning/WHNF probes) to score proof mortality risk (`PFI` $\in [0, 1]$) before toolchain upgrades.
-5. **Mechanized Meta-Theory (`EXP-008`):** Includes a zero-`sorry`, `leanchecker`-verified Lean 4 formalization (`experiments/exp-008-formal-spec/XladeSpec.lean`) proving workspace observational non-interference, mode isolation, and bisection soundness.
+5. **Cross-Version Kernel Proof-Term Export & Replay (`replay`, `export --terms`):** Serializes compiled CIC proof-term DAGs in `lean4export` 3.1.0 NDJSON format from any Lean 4 release and replays raw kernel declarations across newer Lean kernels (`overlay`, `bridged` auto-polyfill, and `foundation` `mkEmptyEnvironment`) and independent external typecheckers (`nanoda` in Rust, `con-ron`, `con-leche`) without invoking the surface elaborator.
+6. **Mechanized Meta-Theory (`EXP-008`):** Includes a zero-`sorry`, `leanchecker`-verified Lean 4 formalization (`experiments/exp-008-formal-spec/XladeSpec.lean`, 13 theorems) proving workspace observational non-interference, mode isolation, bisection soundness, and 3-tier kernel DAG replay soundness.
 
 ---
 
@@ -78,13 +79,16 @@ xlade bisect exp-004-project-proof-1 v4.29.0 v4.34.0 v4.35.0
 # Compute the static + perturbation Proof Fragility Index (PFI)
 xlade fragility exp-005-lean4-courses
 
+# Export lean4export 3.1.0 CIC proof terms and replay directly in a newer Lean kernel
+xlade replay exp-008-formal-spec --from v4.29.0 --to v4.35.0 --external
+
 # Compare environment and semantic axiom/statement drift across runs
 xlade list runs
 xlade diff <run_a> <run_b>
 
 # Reconstruct a historical run in an isolated checkout or export a portable bundle
 xlade rebuild <run_id> --restore
-xlade export <run_id> archive.tar --capsule
+xlade export <run_id> archive.tar --capsule --terms
 xlade import archive.tar
 ```
 

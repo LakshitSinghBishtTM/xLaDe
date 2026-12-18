@@ -19,6 +19,7 @@ xLaDe solves these ecosystem-level problems non-invasively from outside the wrap
 - Ephemeral Virtual Sysroot Overlays (`xlade/core/shim.py`) inject external `-Dweak.*` compiler options and salted `LEAN_GITHASH` trace keys through `ELAN_TOOLCHAIN` without editing a single byte of the wrapped project or `~/.elan`.
 - Iterated Toolchain Bisection (`xlade/core/bisect.py`) binary-searches ordered Lean releases in $O(k \log N)$ steps, classifies failures into an 8-class Proof Decay Taxonomy (`xlade/core/taxonomy.py`), and automatically recovers Type-II option-recoverable breakages.
 - Perturbation Fragility Analysis (`xlade/core/fragility.py`) combines static tactic-brittleness scanning with non-invasive Virtual Sysroot chaos probes to compute a Proof Fragility Index (PFI) in $[0, 1]$.
+- Cross-Version Kernel Proof-Term Export & Replay (`xlade/core/replay.py`) emits `lean4export` 3.1.0 NDJSON declaration DAGs from any Lean 4 release and replays raw CIC proof terms directly into newer Lean kernels (`overlay`, `bridged`, and `foundation`) and external checkers (`nanoda_bin`, `con-ron`, `con-leche`) without surface elaboration.
 
 ---
 
@@ -57,7 +58,7 @@ xLaDe solves these ecosystem-level problems non-invasively from outside the wrap
 
 ## Major components of xLaDe
 
-We explain the components with respect to the v2.2.0 implementation.
+We explain the components with respect to the v2.3.0 implementation.
 
 1. CLI layer
 2. Core assurance and reproducibility layer
@@ -85,7 +86,8 @@ Each command lives in its own focused module:
 - `audit` performs non-invasive kernel replay and transitive axiom-footprint verification
 - `bisect` runs $O(k \log N)$ iterated toolchain bisection with zero-edit compatibility shims
 - `fragility` computes the static and chaos-perturbation Proof Fragility Index (PFI)
-- `export` and `import` transfer portable `.tar` run bundles (`run.json`, `project.bundle`, `capsule.json`)
+- `replay` exports `lean4export` 3.1.0 CIC proof terms and replays them directly in target Lean and external kernels
+- `export` and `import` transfer portable `.tar` run bundles (`run.json`, `project.bundle`, `capsule.json`, `terms.ndjson.gz`)
 - `doctor` diagnoses dependencies, workspace state, and run records
 
 ---
@@ -104,6 +106,7 @@ It lives in `xlade/core/`:
 - `shim.py` constructs Ephemeral Virtual Sysroot Overlays for zero-edit `-D` compiler flag injection
 - `bisect.py` implements iterated binary toolchain bisection across monotone and non-monotone transitions
 - `fragility.py` scores static tactic brittleness and dynamic perturbation survival
+- `replay.py` implements universal `lean4export` 3.1.0 NDJSON serialization, 3-tier cross-version `Lean.addDecl` kernel replay, and multi-kernel external checker verification
 
 ---
 

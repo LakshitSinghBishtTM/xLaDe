@@ -6,6 +6,26 @@ Note that some changes may be not written here.
 
 ---
 
+## [2.3.0] — 2026-12-18
+
+### Highlights
+- `xlade replay` adds universal `lean4export` (v3.1.0 NDJSON) CIC kernel proof-term export and three-tier cross-version kernel replay (`overlay`, `bridged`, and `foundation`)
+- Multi-kernel differential consensus verification integrates external typecheckers (`nanoda_bin` in Rust, `con-ron`, and `con-leche`)
+- Portable run bundles (`xlade export --terms`) embed compressed `terms.ndjson.gz` kernel proof-term DAGs
+- `EXP-008` (`XladeSpec.lean`) expands to 13 zero-`sorry` mechanized Lean 4 theorems
+
+### Added
+- `xlade/core/replay.py` and `xlade replay` serialize safe transitive CIC declaration DAGs from any Lean 4 toolchain (including pre-v4.35 toolchains lacking `leanexport`) and replay raw `Lean.Declaration` proof terms directly into target kernels via `Lean.addDecl` (`trustLevel = 0`)
+- Three-tier kernel replay hierarchy: `overlay` (direct live `Init`/`Std` replay isolating Type-I surface mortality), `bridged` (automatic kernel-level polyfilling of deleted/renamed historical stdlib lemmas), and `foundation` (from-scratch `mkEmptyEnvironment 0` CIC replay)
+- External multi-kernel verification (`--external`) driving `nanoda_bin` (Rust), `con-ron`, and `con-leche`
+- `xlade export <run-id> --terms` and `xlade import` archive and unpack `terms.ndjson.gz` + `terms.manifest.tsv`
+- `XladeSpec.lean` Theorems 11–13 (`replayDag_all_verified`, `bridged_conservatively_extends_overlay`, `multi_kernel_consensus_sound`)
+
+### Changed
+- `xlade/core/audit.py` uses version-universal `Lean.NameSet` in environment probes and discovers `[[lean_lib]]` targets from both `lakefile.lean` and `lakefile.toml`
+
+---
+
 ## [2.2.0] — 2026-12-17
 
 ### Highlights
