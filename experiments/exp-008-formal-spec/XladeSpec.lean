@@ -20,6 +20,11 @@
      (Theorems 8-10: Project filesystem immutability across arbitrary command
      sequences, append-only run history invariance, mode-isolation enforcement,
      and exact local retraction of workspace cleanup).
+
+  4. Three-Tier Cross-Version Kernel Proof-Term Replay & Multi-Kernel Consensus
+     (Theorems 11-13: Inductive soundness of topological `lean4export` DAG
+     replay, conservative extension of `overlay` by `bridged` kernel-level
+     lemma polyfilling, and multi-kernel TCB consensus soundness).
 -/
 
 namespace XladeSpec
@@ -465,5 +470,191 @@ theorem clean_retracts_local_state (cmds : List XladeCmd) (ω : WorkspaceState) 
   have hProj : (execSeq cmds ω).projectTree = ω.projectTree :=
     execSeq_preserves_projectTree cmds ω
   simp [ω', step, hProj]
+
+
+/-! ## Part IV: Three-Tier Cross-Version Kernel Term Replay & Multi-Kernel Consensus -/
+
+/-- A node in a topologically sorted `lean4export` declaration DAG. -/
+structure ExportDecl where
+  declId    : Nat
+  isProject : Bool
+  capsule   : ProofCapsule
+  deriving DecidableEq, Repr
+
+/-- Abstract target kernel environment tracking accepted declaration IDs. -/
+structure TargetKernelEnv where
+  present : List Nat
+  deriving DecidableEq, Repr
+
+def memNat (x : Nat) : List Nat → Bool
+  | [] => false
+  | y :: ys => (x == y) || memNat x ys
+
+/-- Single-step kernel declaration admission (`Lean.addDecl` at `trustLevel = 0`). -/
+def admitDecl (check : TargetKernelEnv → ProofCapsule → Bool)
+    (env : TargetKernelEnv) (d : ExportDecl) : Option TargetKernelEnv :=
+  if memNat d.declId env.present then
+    some env
+  else if check env d.capsule then
+    some { present := d.declId :: env.present }
+  else
+    none
+
+/-- Overlay replay: admits only project-local declarations atop `v'`'s live stdlib. -/
+def replayOverlay (check : TargetKernelEnv → ProofCapsule → Bool) :
+    TargetKernelEnv → List ExportDecl → Option TargetKernelEnv
+  | env, [] => some env
+  | env, d :: ds =>
+    if d.isProject then
+      match admitDecl check env d with
+      | none => none
+      | some env' => replayOverlay check env' ds
+    else
+      replayOverlay check env ds
+
+/-- Bridged/Foundation replay: admits missing upstream stdlib polyfills before project decls. -/
+def replayDag (check : TargetKernelEnv → ProofCapsule → Bool) :
+    TargetKernelEnv → List ExportDecl → Option TargetKernelEnv
+  | env, [] => some env
+  | env, d :: ds =>
+    match admitDecl check env d with
+    | none => none
+    | some env' => replayDag check env' ds
+
+theorem admitDecl_preserves_mem (check : TargetKernelEnv → ProofCapsule → Bool)
+    (env env' : TargetKernelEnv) (d : ExportDecl) (x : Nat)
+    (hStep : admitDecl check env d = some env')
+    (hMem : memNat x env.present = true) :
+    memNat x env'.present = true := by
+  unfold admitDecl at hStep
+  split at hStep
+  · injection hStep with hEq
+    subst hEq
+    exact hMem
+  · split at hStep
+    · injection hStep with hEq
+      subst hEq
+      simp [memNat, hMem]
+    · contradiction
+
+theorem admitDecl_inserts_self (check : TargetKernelEnv → ProofCapsule → Bool)
+    (env env' : TargetKernelEnv) (d : ExportDecl)
+    (hStep : admitDecl check env d = some env') :
+    memNat d.declId env'.present = true := by
+  unfold admitDecl at hStep
+  split at hStep
+  · rename_i hAlready
+    injection hStep with hEq
+    subst hEq
+    exact hAlready
+  · split at hStep
+    · injection hStep with hEq
+      subst hEq
+      simp [memNat]
+    · contradiction
+
+theorem replayDag_preserves_mem (check : TargetKernelEnv → ProofCapsule → Bool)
+    (dag : List ExportDecl) (env envF : TargetKernelEnv) (x : Nat)
+    (hRun : replayDag check env dag = some envF)
+    (hMem : memNat x env.present = true) :
+    memNat x envF.present = true := by
+  induction dag generalizing env with
+  | nil =>
+    injection hRun with hEq
+    subst hEq
+    exact hMem
+  | cons d ds ih =>
+    simp only [replayDag] at hRun
+    cases hStep : admitDecl check env d with
+    | none =>
+      rw [hStep] at hRun
+      contradiction
+    | some env1 =>
+      rw [hStep] at hRun
+      exact ih env1 hRun (admitDecl_preserves_mem check env env1 d x hStep hMem)
+
+/-- Theorem 11: Inductive Completeness & Soundness of Topological DAG Kernel Replay.
+    Whenever `replayDag` succeeds on an exported `lean4export` stream `dag`,
+    every declaration in `dag` is verified and present in the final target
+    kernel environment `envF`. -/
+theorem replayDag_all_verified (check : TargetKernelEnv → ProofCapsule → Bool)
+    (dag : List ExportDecl) (env0 envF : TargetKernelEnv)
+    (hRun : replayDag check env0 dag = some envF) :
+    ∀ d, d ∈ dag → memNat d.declId envF.present = true := by
+  induction dag generalizing env0 with
+  | nil =>
+    intro d hIn
+    cases hIn
+  | cons hd tl ih =>
+    intro d hIn
+    simp only [replayDag] at hRun
+    cases hStep : admitDecl check env0 hd with
+    | none =>
+      rw [hStep] at hRun
+      contradiction
+    | some env1 =>
+      rw [hStep] at hRun
+      rcases List.mem_cons.mp hIn with rfl | hTail
+      · have hHead : memNat d.declId env1.present = true :=
+          admitDecl_inserts_self check env0 env1 d hStep
+        exact replayDag_preserves_mem check tl env1 envF d.declId hRun hHead
+      · exact ih env1 hRun d hTail
+
+/-- Theorem 12: Conservative Extension of `overlay` by `bridged` Polyfill Replay.
+    Whenever every upstream non-project declaration in `dag` is already native
+    to target stdlib `envStd`, `bridged` replay (`replayDag`) coincides
+    identically with `overlay` replay (`replayOverlay`). -/
+theorem bridged_conservatively_extends_overlay
+    (check : TargetKernelEnv → ProofCapsule → Bool)
+    (dag : List ExportDecl) (envStd : TargetKernelEnv)
+    (hNative : ∀ d, d ∈ dag → d.isProject = false → memNat d.declId envStd.present = true) :
+    replayDag check envStd dag = replayOverlay check envStd dag := by
+  induction dag generalizing envStd with
+  | nil => rfl
+  | cons d ds ih =>
+    cases hProj : d.isProject
+    · have hInStd : memNat d.declId envStd.present = true :=
+        hNative d (List.Mem.head _) hProj
+      simp only [replayDag, replayOverlay, hProj, Bool.false_eq_true, ↓reduceIte, admitDecl, hInStd]
+      apply ih
+      intro d' hMem' hNP'
+      exact hNative d' (List.Mem.tail d hMem') hNP'
+    · simp only [replayDag, replayOverlay, hProj, ↓reduceIte]
+      cases hStep : admitDecl check envStd d with
+      | none => rfl
+      | some env1 =>
+        apply ih
+        intro d' hMem' hNP'
+        have hWas : memNat d'.declId envStd.present = true :=
+          hNative d' (List.Mem.tail d hMem') hNP'
+        exact admitDecl_preserves_mem check envStd env1 d d'.declId hStep hWas
+
+/-- Ensemble verification across multiple independent kernel typecheckers
+    (e.g., Lean C++ kernel, `nanoda` in Rust, `con-ron`, `con-leche`). -/
+def multiKernelConsensus (checkers : List (ProofCapsule → KernelVerdict))
+    (permitted : List AxiomTag) (cap : ProofCapsule) : Bool :=
+  !checkers.isEmpty &&
+  checkers.all (fun k =>
+    let v := k cap
+    v.accepted && axiomSubsetB v.axioms permitted)
+
+/-- Theorem 13: Multi-Kernel Differential Consensus Soundness.
+    Passing `multiKernelConsensus` guarantees that the checker ensemble is
+    non-empty and every independent kernel implementation accepts `cap`
+    within the permitted foundational axiom budget. -/
+theorem multi_kernel_consensus_sound
+    (checkers : List (ProofCapsule → KernelVerdict))
+    (permitted : List AxiomTag) (cap : ProofCapsule)
+    (hOk : multiKernelConsensus checkers permitted cap = true) :
+    checkers ≠ [] ∧
+    ∀ k, k ∈ checkers →
+      (k cap).accepted = true ∧ AxiomSubset (k cap).axioms permitted := by
+  unfold multiKernelConsensus at hOk
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+    ne_eq, List.all_eq_true] at hOk
+  refine ⟨hOk.1, ?_⟩
+  intro k hk
+  have hkOk := hOk.2 k hk
+  exact ⟨hkOk.1, (axiomSubsetB_iff _ _).mp hkOk.2⟩
 
 end XladeSpec

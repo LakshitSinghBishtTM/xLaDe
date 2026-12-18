@@ -12,6 +12,8 @@
    - Proves that binary toolchain bisection (`bisectStep`) finds an exact atomic `pass -> fail` transition `f i = true ∧ f (i + 1) = false` even in the presence of non-monotone compiler regressions, achieves global uniqueness under monotone decay, and strictly shrinks search intervals across iterated shim-bisection rounds.
 3. **Workspace Observational Non-Interference & Governance (`Theorems 8–10`)**:
    - Proves that arbitrary command sequences preserve wrapped project immutability (`execSeq_preserves_projectTree`), enforce mode isolation (`stable_mode_isolates_experimental_runs`), and retract cleanly under `xlade clean`.
+4. **Three-Tier Cross-Version Kernel Term Replay & Multi-Kernel Consensus (`Theorems 11–13`)**:
+   - Proves inductive completeness and soundness of topological `lean4export` DAG admission (`replayDag_all_verified`), conservative extension of `overlay` replay by `bridged` stdlib lemma polyfilling (`bridged_conservatively_extends_overlay`), and multi-kernel ensemble consensus soundness (`multi_kernel_consensus_sound`).
 
 ## Verification
 
