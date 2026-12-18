@@ -58,6 +58,7 @@ _AUTO_SUFFIXES = (
 )
 _AUTO_EQ_RE = re.compile(r"\.(?:eq_\d+|match_\d+(?:_\d+)?|proof_\d+)$")
 _HYGIENE_RE = re.compile(r"\._@\.[A-Za-z0-9_.]*")
+_LEAN_LIB_RE = re.compile(r"\blean_lib\s+«?([A-Za-z0-9_.\-]+)»?")
 
 CAPSULE_SCHEMA = 1
 _AUDIT_TIMEOUT = 300
@@ -138,6 +139,16 @@ unsafe def main (args : List String) : IO UInt32 := do
           | _ => pure ()
   return 0
 """
+
+
+def _declared_lean_libs(project_dir: str) -> list[str]:
+    """Extract `lean_lib` target names from `lakefile.lean` when `@[default_target]` was omitted."""
+    lakefile = os.path.join(project_dir, "lakefile.lean")
+    try:
+        with open(lakefile, encoding="utf-8") as f:
+            return list(dict.fromkeys(_LEAN_LIB_RE.findall(f.read())))
+    except OSError:
+        return []
 
 
 def discover_modules(project_dir: str) -> list[str]:
@@ -425,6 +436,22 @@ def audit_project(
                 "sound": False,
             }
         modules = discover_modules(project_dir)
+        if not modules:
+            extra_libs = _declared_lean_libs(project_dir)
+            if extra_libs:
+                try:
+                    built_libs = subprocess.run(
+                        ["lake", "build", *extra_libs],
+                        cwd=project_dir,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=_AUDIT_TIMEOUT,
+                    )
+                    if built_libs.returncode == 0:
+                        modules = discover_modules(project_dir)
+                except OSError, subprocess.TimeoutExpired:
+                    pass
 
     if not modules:
         return {
