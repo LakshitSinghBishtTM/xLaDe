@@ -372,3 +372,43 @@ def test_import_finds_its_file_from_a_subdirectory_too(source, elsewhere, monkey
 @pytest.mark.parametrize("args", [["export"], ["export", "a", "b", "c"], ["import"], ["import", "a", "b"]])
 def test_the_commands_check_their_arguments(args, source):
     assert dispatch(args) == ExitCode.USAGE
+
+
+def test_export_passes_recorded_toolchain_and_falls_back_to_restored_checkout_for_terms(
+    source, elsewhere, monkeypatch, tmp_path
+):
+    import gzip
+
+    workspace, run_id, revision = source
+    # Delete live project directory after first exporting so only the bundle checkout exists in `elsewhere`
+    export_run.run(run_id, str(tmp_path / "seed.tar"))
+    monkeypatch.chdir(elsewhere)
+    import_run.run(str(tmp_path / "seed.tar"))
+
+    seen_audit = []
+    seen_terms = []
+
+    def fake_audit(project_dir, toolchain=None, build_if_missing=False, **kw):
+        seen_audit.append((os.path.isdir(project_dir), toolchain, build_if_missing))
+        return {"capsule_schema": 1, "sound": True, "axioms": [], "trust_hazards": [], "theorems": []}
+
+    def fake_export_terms(project_dir, out_ndjson_path=None, source_toolchain=None, build_if_missing=False):
+        seen_terms.append((os.path.isdir(project_dir), source_toolchain, build_if_missing))
+        with gzip.open(out_ndjson_path, "wb") as gz:
+            gz.write(b'{"in":0}\n')
+        return {"exported": True, "raw_manifest_tsv": "THM\tTiny.t\t0\t\n"}
+
+    monkeypatch.setattr(export_run.audit, "audit_project", fake_audit)
+    monkeypatch.setattr(export_run.replay, "export_project_terms", fake_export_terms)
+
+    full_tar = tmp_path / "full.tar"
+    assert export_run.run(run_id, str(full_tar), include_capsule=True, include_terms=True) == ExitCode.OK
+    assert seen_audit == [(True, TOOLCHAIN, True)]
+    assert seen_terms == [(True, TOOLCHAIN, True)]
+    assert set(members(full_tar)) == {
+        "run.json",
+        "project.bundle",
+        "capsule.json",
+        "terms.ndjson.gz",
+        "terms.manifest.tsv",
+    }

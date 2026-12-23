@@ -132,7 +132,13 @@ def _execute(exp_type, entry, exp_path, project_dir=None):
         return "success" if result else "failed"
 
     if exp_type == "lean-policy" and entry:
-        result = lean.run_lake_script("enforceReview", cwd=exp_path, passthrough=False)
+        has_lakefile = os.path.isfile(os.path.join(exp_path, "lakefile.lean")) or os.path.isfile(
+            os.path.join(exp_path, "lakefile.toml")
+        )
+        if has_lakefile and not environment.lakefile_defines_script(exp_path, "enforceReview"):
+            result = lean.run_lake_build(cwd=exp_path, passthrough=False)
+        else:
+            result = lean.run_lake_script("enforceReview", cwd=exp_path, passthrough=False)
         if not result.success and "not found on PATH" in result.stderr:
             print("  [skip]  lake not found -- cannot run lean-policy experiment.")
             print("          Install Lean 4 and Lake via elan:")

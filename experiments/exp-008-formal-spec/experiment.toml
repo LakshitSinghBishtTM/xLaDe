@@ -5,7 +5,7 @@ status = "active"
 allowed_modes = ["experimental", "stable"]
 lean_toolchain = "leanprover/lean4:v4.29.0"
 entry = "XladeSpec.lean"
-description = "Machine-checked Lean 4 formalization of the Elaborator-Kernel Factorisation, Four-Class Proof Mortality Calculus, Iterated Shim-Bisection Soundness, and Workspace Observational Non-Interference."
+description = "Machine-checked Lean 4 formalization (13 zero-sorry theorems) of the Elaborator-Kernel Factorisation, Proof Mortality Calculus, Iterated Shim-Bisection Soundness, Three-Tier Topological DAG Kernel Replay, Multi-Kernel Consensus, and Workspace Observational Non-Interference."
 scope = "repository"
 enforcement = "lean"
 

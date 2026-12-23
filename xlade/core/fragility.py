@@ -52,14 +52,72 @@ _POSITIONAL_RE = re.compile(r"\b(?:rename_i|case\s+_)\b")
 _LOCAL_OVERRIDE_RE = re.compile(r"\b(?:set_option|local\s+attribute|scoped\s+attribute)\b")
 _GAP_RE = re.compile(r"\b(?:sorry|admit)\b")
 
-_BLOCK_COMMENT_RE = re.compile(r"/-.*?-/", re.S)
-_LINE_COMMENT_RE = re.compile(r"--[^\n]*")
-
 
 def strip_lean_comments(source: str) -> str:
-    """Remove non-nested block comments and line comments before regex scanning."""
-    no_blocks = _BLOCK_COMMENT_RE.sub(" ", source)
-    return _LINE_COMMENT_RE.sub("", no_blocks)
+    """
+    Strip Lean 4 line comments (`-- ...`), arbitrarily nested block comments
+    (`/- ... -/`), and string literal contents (`"..."`) while preserving line
+    breaks so declaration and tactic regexes never trigger false positives.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(source)
+    block_depth = 0
+    in_string = False
+
+    while i < n:
+        ch = source[i]
+
+        if in_string:
+            if ch == "\\" and i + 1 < n:
+                out.append("\n" if source[i + 1] == "\n" else " ")
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+                out.append('"')
+                i += 1
+                continue
+            out.append("\n" if ch == "\n" else " ")
+            i += 1
+            continue
+
+        if block_depth > 0:
+            if ch == "/" and i + 1 < n and source[i + 1] == "-":
+                block_depth += 1
+                out.append("  ")
+                i += 2
+                continue
+            if ch == "-" and i + 1 < n and source[i + 1] == "/":
+                block_depth -= 1
+                out.append("  ")
+                i += 2
+                continue
+            out.append("\n" if ch == "\n" else " ")
+            i += 1
+            continue
+
+        # Outside comments and strings
+        if ch == "-" and i + 1 < n and source[i + 1] == "-":
+            i += 2
+            while i < n and source[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n and source[i + 1] == "-":
+            block_depth = 1
+            out.append("  ")
+            i += 2
+            continue
+        if ch == '"':
+            in_string = True
+            out.append('"')
+            i += 1
+            continue
+
+        out.append(ch)
+        i += 1
+
+    return "".join(out)
 
 
 def collect_lean_files(project_dir: str) -> list[str]:

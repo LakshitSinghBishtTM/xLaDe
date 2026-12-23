@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        experiment: [exp-004-project-proof-1, exp-005-lean4-courses, exp-006-teorth-analysis, exp-007-and-or]
+        experiment: [exp-004-project-proof-1, exp-005-lean4-courses, exp-006-teorth-analysis, exp-007-and-or, exp-008-formal-spec]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

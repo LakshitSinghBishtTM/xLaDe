@@ -1343,8 +1343,22 @@ def cross_version_replay(
                     timeout=_REPLAY_TIMEOUT,
                 )
                 surface_builds = sres.returncode == 0
+                combined_out = sres.stdout + "\n" + sres.stderr
+                if surface_builds and not audit.discover_modules(sandbox_proj):
+                    extra_libs = audit._declared_lean_libs(sandbox_proj)
+                    if extra_libs:
+                        sres2 = subprocess.run(
+                            ["lake", "build", *extra_libs],
+                            cwd=sandbox_proj,
+                            env=target_env,
+                            capture_output=True,
+                            text=True,
+                            timeout=_REPLAY_TIMEOUT,
+                        )
+                        surface_builds = sres2.returncode == 0
+                        combined_out = combined_out + "\n" + sres2.stdout + "\n" + sres2.stderr
                 if not surface_builds:
-                    lines = [ln.strip() for ln in (sres.stdout + "\n" + sres.stderr).splitlines() if ln.strip()]
+                    lines = [ln.strip() for ln in combined_out.splitlines() if ln.strip()]
                     surface_error = next(
                         (ln for ln in lines if "error" in ln.lower()),
                         lines[-1] if lines else "surface build failed",

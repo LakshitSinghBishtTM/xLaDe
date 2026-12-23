@@ -36,33 +36,68 @@ def run(run_id, path=None, include_capsule=False, include_terms=False):
         print("           Choose another file name, or remove it first.")
         return ExitCode.USAGE
 
+    recorded_tc = (
+        recorded.get("toolchain")
+        or recorded.get("project_toolchain")
+        or recorded.get("declared_toolchain")
+        or recorded.get("lean_toolchain")
+    )
+    if recorded_tc == "unspecified":
+        recorded_tc = None
+
     # The scratch directory holds the project checkout and its bundle while the archive is written.
     capsule = record.get("capsule") if include_capsule else None
-    if include_capsule and capsule is None and recorded.get("project_dir"):
-        candidate_dir = recorded.get("project_dir")
-        if os.path.isdir(candidate_dir):
-            probed = audit.audit_project(candidate_dir, build_if_missing=False)
-            if "error" not in probed:
-                capsule = probed
 
     with tempfile.TemporaryDirectory(dir=".xlade") as scratch:
         project_bundle = _project_bundle(run_id, recorded, scratch)
         if isinstance(project_bundle, ExitCode):
             return project_bundle
 
+        candidate_dir = recorded.get("project_dir")
+        restored_checkout = os.path.join(scratch, "checkout")
+        has_stored_terms = isinstance(record.get("terms_archive"), str) and os.path.isfile(record["terms_archive"])
+        need_checkout = (include_capsule and capsule is None) or (include_terms and not has_stored_terms)
+        if (
+            need_checkout
+            and (not candidate_dir or not os.path.isdir(candidate_dir))
+            and not os.path.isdir(restored_checkout)
+            and project_bundle
+            and recorded.get("project_rev")
+        ):
+            restore.project_at(project_bundle, recorded["project_rev"], restored_checkout)
+        if (not candidate_dir or not os.path.isdir(candidate_dir)) and os.path.isdir(restored_checkout):
+            candidate_dir = restored_checkout
+
+        if include_capsule and capsule is None and candidate_dir and os.path.isdir(candidate_dir):
+            probed = audit.audit_project(
+                candidate_dir,
+                toolchain=recorded_tc,
+                build_if_missing=(candidate_dir == restored_checkout),
+            )
+            if "error" not in probed:
+                capsule = probed
+
         terms_archive = None
         terms_manifest = None
-        if include_terms and recorded.get("project_dir") and os.path.isdir(recorded.get("project_dir")):
-            staged_terms = os.path.join(scratch, "terms.ndjson.gz")
-            exp_res = replay.export_project_terms(
-                recorded["project_dir"],
-                out_ndjson_path=staged_terms,
-                source_toolchain=recorded.get("lean_toolchain"),
-                build_if_missing=False,
-            )
-            if exp_res.get("exported"):
-                terms_archive = staged_terms
-                terms_manifest = exp_res.get("raw_manifest_tsv", "")
+        if include_terms:
+            existing_terms = record.get("terms_archive")
+            if isinstance(existing_terms, str) and os.path.isfile(existing_terms):
+                terms_archive = existing_terms
+                sidecar = f"{existing_terms}.manifest.tsv"
+                if os.path.isfile(sidecar):
+                    with open(sidecar, encoding="utf-8") as mf:
+                        terms_manifest = mf.read()
+            elif candidate_dir and os.path.isdir(candidate_dir):
+                staged_terms = os.path.join(scratch, "terms.ndjson.gz")
+                exp_res = replay.export_project_terms(
+                    candidate_dir,
+                    out_ndjson_path=staged_terms,
+                    source_toolchain=recorded_tc,
+                    build_if_missing=(candidate_dir == restored_checkout),
+                )
+                if exp_res.get("exported"):
+                    terms_archive = staged_terms
+                    terms_manifest = exp_res.get("raw_manifest_tsv", "")
 
         bundle.create(
             target,
