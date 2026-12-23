@@ -1,60 +1,51 @@
-# Roadmap
+# Roadmap (v2.0 to v3.0)
 
-This roadmap covers our objectives from v2.0.0 to v3.0.0
-We write only the focus area, not complete work in roadmap.
-If the work on that direction is complete, new version may be released for that month.
-Every month is accompanied with one release.
+This roadmap tracks major engineering milestones across the `v2.x` (`Model Hippasus`) release series toward `v3.0.0`.
 
 ---
 
-## 2.1.0
+## Shipped milestones
 
-- Workflows improvement
-- CLI usage section betterment
+### 2.1.0
+- Hardened CI/CD workflows with SHA-pinned GitHub Actions and least-privilege permissions
+- Unified 11-command CLI surface and exit-code contract
 
-## 2.2.0
+### 2.2.0
+- Atomic run snapshots (`.xlade/runs/`), drift-checked `rebuild --restore`, `diff`, `check`, and portable `.tar` run archival (`export` / `import`)
+- Non-invasive Semantic Proof Capsules (`xlade audit` with `leanchecker` replay), $O(k \log N)$ Virtual Sysroot `bisect` over the 8-class Proof Decay Taxonomy, perturbation Proof Fragility Index (`fragility`), and `EXP-008` (`XladeSpec.lean`)
 
-- Tests improvement and addtion
-- Easy and one-command based installation/setup of xLaDe and external tools
+### 2.3.0
+- Cross-release `lean4export` 3.1.0 CIC proof-term export and 3-tier cross-version kernel replay (`overlay`, `bridged`, `foundation`) plus multi-kernel verification (`nanoda_bin` in Rust, `con-ron`, `con-leche`)
+- Direct standalone Lean 4 directory targets (`xlade audit .`, `fragility`, `bisect`, `replay`, `check`) without `.xlade/` initialization
+- Typed public Python SDK (`import xlade`, `py.typed`), `replay --run <run-id>`, `clean --local`, and `--json` CI output across assurance commands
+- Expanded `EXP-008` (`XladeSpec.lean`) to 13 zero-`sorry` specification theorems
 
-## 2.3.0
+---
 
-- Modes separation
-- CLI step-by-step output improvement
+## Upcoming milestones (2.4.0 to 3.0.0)
 
-## 2.4.0
+### 2.4.0
+- Reusable GitHub Action wrapper for automated CI proof-capsule and PFI regression gating
+- Incremental `.olean` cache reuse across multi-toolchain bisection grids
 
-- Metrics development
-- Lean 4 wrap up experiment
+### 2.5.0
+- Expanded SQLite compiler diagnostic catalog in `tools/errors/` mapped directly to `C1`–`C8` decay classes
+- Source-level repair hint generation derived from `bridged` kernel stdlib polyfills
 
-## 2.5.0
+### 2.6.0
+- Fine-grained nightly toolchain bisection (`leanprover/lean4-nightly`) for isolating Type-II deprecation windows between stable tags
+- Precompiled Mathlib cache orchestration for large downstream package audits
 
-- More tools and scripts addition and improvement
-- Dedicated ecosystem separation in CLI - tools, scripts, helpers, etc.
+### 2.7.0
+- Cross-prover export adapters translating `foundation` `lean4export` 3.1.0 closures toward Dedukti / Lambdapi
 
-## 2.6.0
+### 2.8.0
+- Cryptographic attestation signatures on exported `.tar` proof capsules and kernel term archives
 
-- External experiments outside of Lean 4 test
-- Lean 4 execution via xLaDe CLI itself
+### 2.9.0
+- Ecosystem-scale longitudinal corpus runner and benchmark dashboard tooling
 
-## 2.7.0
-
-- Editing and updating experiments from CLI natively
-- Debugging in CLI testing
-
-## 2.8.0
-
-- Dedicated security checks and audits
-- Integration with frontier models API
-
-## 2.9.0
-
-- Documentation update
-- CLI update
-
-## 3.0.0
-
-- API with structured json and other formats trial
-- Any remaining leftover of previous sub-versions
+### 3.0.0
+- Stabilized v3 assurance schema for run bundles, Semantic Proof Capsules, and multi-kernel verification receipts
 
 ---

@@ -1,68 +1,35 @@
-# xLaDe Runtime State
+# runtime_state
 
-This document describes how xLaDe manages runtime state across user
-environments and individual projects.
+xLaDe separates persistent runtime state strictly from wrapped Lean 4 repositories so target projects are never modified.
 
-It is classified into 2 types:
-
-1. Global State                     (mode)
-2. Local State                      (workspace, experiment history, and metrics).
+Note: When running assurance commands directly on a standalone Lean 4 project directory (`xlade audit ./MyRepo`, `xlade fragility .`, `xlade bisect ./MyRepo ...`, `xlade replay ./MyRepo ...`), xLaDe uses ephemeral `/tmp` sandboxes and creates no `.xlade/` directory inside the target project.
 
 ---
 
-## Global State
+## Global user state (`~/.xlade/`)
 
-It exists in `/home/user/` directory as `/.xlade`
-It will have an extensionless file called mode.
-Mode will record the current mode of CLI set by user.
-
-It will be created automatically after user initialises the project and sets mode.
-To delete it, use the command 'xlade clean' from CLI.
+- `~/.xlade/mode`: Stores the active governance mode (`onboarding`, `experimental`, or `stable`) configured via `xlade mode <mode>`.
 
 ---
 
-## Local State
+## Local workspace state (`.xlade/`)
 
-It exists in `xLaDe/` directory as `/.xlade`
-Commands also work from subdirectories: xLaDe searches parent directories for the
-nearest initialised workspace, the way git finds a repository, and runs from its root.
-It will have total 3 files and 1 directory.
+Created inside a workspace root initialized via `xlade init`. Commands executed in subdirectories automatically locate the nearest parent workspace containing `.xlade/experiments.lock`, analogous to Git repository discovery.
 
-- experiments.lock
-- last-run
-- metrics.json
-- runs/
+| Location | Contents | Created by |
+| --- | --- | --- |
+| `~/.xlade/mode` | Active governance mode (`experimental`, `stable`, `onboarding`) | `xlade mode` |
+| `.xlade/experiments.lock` | Workspace initialization and lock marker | `xlade init` |
+| `.xlade/last-run` | Identifier of the most recently executed experiment | `xlade run` |
+| `.xlade/metrics.json` | Crash-safe structured JSON execution history | `xlade run` |
+| `.xlade/runs/<run-id>.json` | Immutable environment snapshot and optional Semantic Proof Capsule | `xlade run` / `import` |
+| `.xlade/bundles/<run-id>.bundle` | Git bundle imported from a portable `.tar` run archive | `xlade import` |
+| `.xlade/terms/<run-id>.ndjson.gz` | Compressed `lean4export` 3.1.0 CIC proof-term DAG and `.manifest.tsv` | `xlade import` |
+| `.xlade/restores/<run-id>/` | Isolated historical Git checkout reconstructed for drift-free rebuilds | `xlade rebuild --restore` |
 
-First two will be created automatically after initialising the project. 
-The rest will be created automatically after running an experiment. 
+All JSON state updates use write-temp-and-`os.replace` (`xlade/core/atomic.py`) so interrupted executions cannot leave half-written files. If `metrics.json` becomes corrupted, xLaDe preserves it as `metrics.json.corrupt-<timestamp>` before starting a fresh log.
 
-experiments.lock - It records experiment activation state.
-last-run         - Contains the ID of the most recently executed experiment.
-metrics.json     - A structured JSON array appended on every `xlade run` call.
-runs/            - One JSON record per `xlade run` call, named `<run-id>.json`.
-
-A run record holds the experiment, mode and status, plus an environment snapshot:
-the toolchain, every dependency revision in `lake-manifest.json`, and the git
-revision of the project. `xlade rebuild <run-id>` reads it to recreate the environment.
-Records are written once and never changed.
-
-metrics.json and run records are written atomically, so a crash cannot leave
-them half-written. If metrics.json is ever unreadable as run history, xLaDe
-keeps it as `metrics.json.corrupt-<timestamp>` and starts a new history
-instead of discarding it. If it cannot be read at all, it is left untouched.
-
-To delete them, use the same command 'xlade clean' from CLI.
+Run `xlade clean --local` to retract local `.xlade/` state while preserving `~/.xlade/mode`, or `xlade clean` to remove both.
 
 ---
 
-## Table summary
-
-| Location                  | Contents                    | Created by   |
-|---------------------------|-----------------------------|--------------|
-| `~/.xlade/mode`           | Active mode                 | `xlade mode` |
-| `.xlade/experiments.lock` | Experiment activation state | `xlade init` |
-| `.xlade/last-run`         | Last executed experiment ID | `xlade run`  |
-| `.xlade/metrics.json`     | Full structured run history | `xlade run`  |
-| `.xlade/runs/<run-id>.json` | Run record and environment | `xlade run`  |
-
----

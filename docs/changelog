@@ -9,20 +9,26 @@ Note that some changes may be not written here.
 ## [2.3.0] — 2026-12-18
 
 ### Highlights
-- `xlade replay` adds universal `lean4export` (v3.1.0 NDJSON) CIC kernel proof-term export and three-tier cross-version kernel replay (`overlay`, `bridged`, and `foundation`)
+- `xlade replay` adds cross-release `lean4export` (v3.1.0 NDJSON) CIC kernel proof-term export and three-tier cross-version kernel replay (`overlay`, `bridged`, and `foundation`), plus `--run <run-id>` replay for imported bundles
+- Direct standalone Lean 4 directory support (`xlade audit .`, `fragility`, `bisect`, `replay`, `check`) operates non-invasively on arbitrary Lean 4 repositories without requiring `.xlade/` initialization
 - Multi-kernel differential consensus verification integrates external typecheckers (`nanoda_bin` in Rust, `con-ron`, and `con-leche`)
-- Portable run bundles (`xlade export --terms`) embed compressed `terms.ndjson.gz` kernel proof-term DAGs
-- `EXP-008` (`XladeSpec.lean`) expands to 13 zero-`sorry` mechanized Lean 4 theorems
+- Public typed Python SDK (`import xlade`, PEP 561 `py.typed`) and `--json` CI output across `audit`, `bisect`, `fragility`, `replay`, `check`, `diff`, and `doctor`
+- `EXP-008` (`XladeSpec.lean`) expands to 13 zero-`sorry` Lean 4 specification theorems
 
 ### Added
-- `xlade/core/replay.py` and `xlade replay` serialize safe transitive CIC declaration DAGs from any Lean 4 toolchain (including pre-v4.35 toolchains lacking `leanexport`) and replay raw `Lean.Declaration` proof terms directly into target kernels via `Lean.addDecl` (`trustLevel = 0`)
+- `xlade/core/replay.py` and `xlade replay` serialize safe transitive CIC declaration DAGs across Lean 4 toolchains (including pre-v4.35 toolchains lacking `leanexport`) and replay raw `Lean.Declaration` proof terms directly into target kernels via `Lean.addDecl` (`trustLevel = 0`)
 - Three-tier kernel replay hierarchy: `overlay` (direct live `Init`/`Std` replay isolating Type-I surface mortality), `bridged` (automatic kernel-level polyfilling of deleted/renamed historical stdlib lemmas), and `foundation` (from-scratch `mkEmptyEnvironment 0` CIC replay)
 - External multi-kernel verification (`--external`) driving `nanoda_bin` (Rust), `con-ron`, and `con-leche`
-- `xlade export <run-id> --terms` and `xlade import` archive and unpack `terms.ndjson.gz` + `terms.manifest.tsv`
+- Unified target resolution and isolated `/tmp` project sandboxing in `xlade/core/environment.py` and `xlade/core/lean.py` for standalone Lean 4 directories
+- Public Python package API in `xlade/__init__.py` with `xlade/py.typed` marker
+- `xlade export <run-id> --terms`, `xlade import`, and `xlade replay --run <run-id>` archive, unpack, and replay `terms.ndjson.gz` + `terms.manifest.tsv`
+- `xlade clean --local` option and `--json` structured output for `check`, `diff`, and `doctor`
 - `XladeSpec.lean` Theorems 11–13 (`replayDag_all_verified`, `bridged_conservatively_extends_overlay`, `multi_kernel_consensus_sound`)
 
 ### Changed
-- `xlade/core/audit.py` uses version-universal `Lean.NameSet` in environment probes and discovers `[[lean_lib]]` targets from both `lakefile.lean` and `lakefile.toml`
+- `xlade/core/audit.py` uses cross-release `Lean.NameSet` probes, discovers `[[lean_lib]]` targets from both `lakefile.lean` and `lakefile.toml`, and classifies per-declaration `._native.native_decide.*` auxiliary reflection axioms as `compiler_oracle` hazards
+- `xlade/core/fragility.py` uses a single-pass lexical scanner handling nested `/- ... -/` block comments, line comments, and string literals
+- `xlade/cli/export_run.py` resolves recorded run toolchains and falls back cleanly to restored bundle checkouts
 
 ---
 

@@ -9,6 +9,18 @@ authors:
     family-names: Bisht
     email: lakshitsinghbishttm@gmail.com
     orcid: 'https://orcid.org/0009-0004-0035-5714'
+    affiliation: 'Department of Mathematics and Computing, Central University of Andhra Pradesh, India'
+  - given-names: Deepak
+    family-names: Pandey
+    email: deepakpandeytm@gmail.com
+    affiliation: 'Department of Mathematics and Computing, Central University of Andhra Pradesh, India'
+  - given-names: Manpreet
+    family-names: Sahoo
+    email: manpreetsahoo@gmail.com
+    affiliation: 'Department of Mathematics and Computing, Central University of Andhra Pradesh, India'
+  - given-names: Thota
+    family-names: Siva
+    affiliation: 'Department of Mathematics and Computing, Central University of Andhra Pradesh, India'
 
 version: '2.3.0'
 date-released: '2026-12-18'
@@ -29,6 +41,10 @@ identifiers:
 keywords:
   - Lean 4
   - Proof Assistants
+  - Proof Evolution
+  - Kernel Proof-Term Replay
+  - Trusted Computing Base
+  - Toolchain Bisection
   - Reproducibility
   - Formal Verification
   - Software Preservation

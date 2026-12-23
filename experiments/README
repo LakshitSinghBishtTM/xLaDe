@@ -1,96 +1,60 @@
-# xLaDe Experiments
+# xLaDe experiments
 
-This directory contains experiments for xLaDe.
+This directory holds governed Lean 4 developments, reproducibility benchmarks, and the mechanized `EXP-008` lifecycle specification managed by the xLaDe workspace layer.
 
-In simple language, experiments are the projects or tests you run via xLaDe CLI.
-These may be related to Lean 4 theorems, tools, workflows, policies, xLaDe, or even meta. 
-
-As long as a Lean 4 project or something exist, just slap xLaDe's cover outside it and try running it.
-If it succeeds, congratulations. If it fails, please mention it and we or someone else will try if there can be some help.
+Note: You do not need to wrap a repository in `experiments/` to inspect it. Every assurance command (`xlade audit`, `xlade fragility`, `xlade bisect`, `xlade replay`, and `xlade check`) also accepts any standalone Lean 4 project directory directly (for example `xlade audit ./MyLeanRepo`). Use `experiments/` when you want persistent governance modes, `experiment.toml` policy validation, and tracked run histories inside an xLaDe workspace.
 
 ---
 
-## What Is an Experiment?
+## What is an experiment
 
-Experiments in xLaDe are the primary artifacts which are run and preserved with the help of xLaDe and supporting tools.
-They are normally related to the Lean 4 ecosystem and related fields, however new type of experiments are also welcome.
-Experiments are primarily focused on preservation of external projects and their working on Lean 4 versions,
-but other use cases are also welcome and encouraged.
+An experiment is a directory `experiments/<exp-id>/` paired with a declarative `experiment.toml` descriptor validated against `experiments/experiment.schema.toml`. Each descriptor specifies:
 
-In this process, we have some guidelines for experiment authors.
+- `id` and `name`: Unique identifier (such as `EXP-008`) and human-readable title
+- `type`: Execution policy (`lean-policy` for Lake / `enforceReview` builds, or `script-policy` for shell runners under `scripts/experiments/`)
+- `status`: Lifecycle state (`draft`, `active`, `promoted`, or `abandoned`)
+- `allowed_modes`: Governance modes permitted to execute the experiment (`experimental`, `stable`, `onboarding`)
+- `lean_toolchain`: Declared Lean 4 toolchain identifier
+- `entry`: Policy script or Lean entrypoint
 
-- The experiment should not modify Lean core or try related adventures
-- The experiment should be reproducible
-- The documentation should not be empty or poorly written, even though we have simplified it
-- The experiment should not try to alter xLaDe's internals 
-- The experiment should not run in stable or onboarding mode
+Wrapped Lean 4 projects inside an experiment remain unmodified external checkouts or Git submodules; xLaDe never edits their source trees or alters Lean 4's kernel.
 
 ---
 
-## What is not an Experiment?
+## Shipped experiments
 
-We welcome all the possible ideas users can think about.
-However, please don't try to 
-
-1. Change Lean 4 internals
-2. Blow xLaDe
-
-Rest is allowed.
-
-//-- 
-Some Jailbreak Ideas
-
-1. Fork Lean 4 and put a moustache to add in experiments as separate repo. This ensures that Lean 4 repo is separate from original
-2. Try something similar for xLaDe
-3. Fork xLaDe and create your own rules
---//
+- `exp-001-proof-review`: Enforced zero-`sorry` proof-review policy via Lake scripts
+- `exp-002-kernel-boundary`: Historical kernel-boundary detection benchmark (archived)
+- `exp-003-doc-coverage`: Repository documentation coverage policy
+- `exp-004-project-proof-1`: Standalone constructive algebra proof package
+- `exp-005-lean4-courses`: Multi-module Lean 4 teaching developments
+- `exp-006-teorth-analysis`: Large-scale Mathlib formalization companion to Terence Tao's Analysis I (8,310 build jobs)
+- `exp-007-and-or`: Minimal propositional logic verification benchmark
+- `exp-008-formal-spec`: Zero-`sorry`, `leanchecker`-verified Lean 4 specification (`XladeSpec.lean`, 13 theorems) of xLaDe's proof mortality calculus, bisection soundness, 3-tier DAG kernel replay, and workspace non-interference
 
 ---
 
-## How to create an Experiment?
+## Creating an experiment
 
-1. Create a directory in experiments/ and name it accordingly
-2. Make a readme file, an experiment toml and a metrics file (we have provided the templates for all three)
-3. Add the project or thing you want to test
-4. Optionally create script file in scripts/ if required
-5. Done
-
----
-
-## Experiments Directory
-
-For a minimal experiment, we advise to have atleast the following files --
-
-1. README
-2. experiment.toml
-3. METRICS
-
-However, it may be changed based on the context of experiments and intentions.
+1. Create a directory `experiments/<exp-id>/`
+2. Copy `experiments/experiment_template` to `experiments/<exp-id>/experiment.toml` and populate required fields matching `experiments/experiment.schema.toml`
+3. Add a concise `README` (or `README.md`) and optional `metrics` notes
+4. Place any `script-policy` runner in `scripts/experiments/`
 
 ---
 
-## How to run an Experiment
+## Running and auditing an experiment
 
-1. Go to xLaDe CLI                     ```xlade```
-2. Set the mode to experimental        ```xlade mode experimental```
-3. Check experiments                   ```xlade list experiments```
-4. Execute experiment                  ```xlade run exp-000-test```
-5. See the result                      
+```sh
+xlade init
+xlade mode experimental
+xlade list experiments
 
----
-
-## Lifecycle of an Experiment
-
-1. Draft       Proposals, normally for uncompleted experiments.
-2. Active      Runnable, default for all the experiments.
-3. Abandoned   Retired, someone messed up the experiment.
-4. Promoted    Successful, someone did something great.
-
----
-
-## Note
-
-Experiments are allowed to fail, and failure is worth preserving.
-We would rather have a fun failed experiment than no experiment.
+xlade run exp-008-formal-spec --audit
+xlade audit exp-008-formal-spec
+xlade fragility exp-008-formal-spec
+xlade bisect exp-004-project-proof-1 v4.29.0 v4.34.0 v4.35.0
+xlade replay exp-008-formal-spec --from v4.29.0 --to v4.35.0 --external
+```
 
 ---

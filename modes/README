@@ -1,57 +1,21 @@
-# xLaDe Modes
+# xLaDe modes
 
-This directory contains the modes for xLaDe CLI
-In easy language, modes are the toggles for enabling and disabling different features in xLaDe.
-Features include experiments, scripts, etc.
+Governance modes control which workspace experiments `xlade run`, `xlade rebuild`, and `xlade check` are permitted to execute.
 
----
-
-## Modes
-
-We offer 3 modes at this stage 
-
-1. Experimental
-2. Stable
-3. Onboarding
+The active mode is stored globally in `~/.xlade/mode` and configured via `xlade mode <mode>`. When `~/.xlade/mode` has not yet been set, xLaDe defaults safely to `onboarding`.
 
 ---
 
-## Experimental
+## Supported modes
 
-This mode is intended for creating and running experiments.
-This mode lets users to run experiments, run scripts, etc.
-
-Due to running of the external scripts and experiments, it may be unstable in nature.
-So, we call it experimental.
+1. `experimental`: Full research and development mode. Permits running all active workspace experiments whose `allowed_modes` list includes `"experimental"`, including external `script-policy` builds and multi-toolchain evaluations.
+2. `stable`: Conservative verification mode. Restricts execution to experiments explicitly approved for `"stable"` in `experiment.toml` (such as deterministic repository checks and the `EXP-008` formal specification), isolating unverified scripts.
+3. `onboarding`: Introductory sandbox mode for first-time users. Executes only lightweight onboarding-approved experiments (`"onboarding"` in `allowed_modes`) without invoking heavy external builds.
 
 ---
 
-## Stable
+## Standalone directory targets
 
-This mode disables the running of experiments.
-This mode lets users to explore and read the experiments and project safely.
-
-Due to safety and stability, it is stable.
-So, we call it stable.
+When assurance commands (`xlade audit`, `xlade fragility`, `xlade bisect`, `xlade replay`, or `xlade check`) are invoked directly on an external Lean 4 project directory rather than a workspace `<experiment-id>`, xLaDe reports `Mode: standalone` and executes inside ephemeral `/tmp` sandboxes without reading or modifying workspace `.xlade/` state.
 
 ---
-
-## Onboarding
-
-This mode is just for onboarding new users.
-We don't encourage users to use it.
-This mode can run a few selected experiments to show the use of xLaDe, while blocking others.
-This mode is handcrafted for few experiments only.
-
----
-
-## Current Status
-
-At current, modes are implemented in xLaDe CLI.
-But the onboarding mode is not yet implemented.
-
-However, they are in the xLaDe/ directory.
-We want to transfer them here for modularity, and keep the modes separate from core CLI.
-If you are a contributor with some experience, then only help in this, as it may break CLI.
-
---- 

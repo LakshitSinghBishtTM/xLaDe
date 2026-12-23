@@ -1,72 +1,61 @@
 # Installation
 
-This guide explains how to install xLaDe.
+This guide explains how to install xLaDe and its Lean 4 verification toolchain on Linux.
 
 ---
 
 ## Requirements
 
-- Python >=3.14
-- Git
-- Curl
+- Linux (`POSIX` userland)
+- Python `>=3.14`
+- `git` and `curl`
 
 ---
 
-## Procedure
+## Package installation
 
-1. Clone xLaDe and enter into the project
+To install from a local clone (recommended for running workspace experiments and `EXP-008`):
 
 ```sh
 git clone https://github.com/LakshitSinghBishtTM/xLaDe.git
 cd xLaDe
-```
-
-2. Create a virtual environment and use it
-
-```sh
 python -m venv venv
 source venv/bin/activate
-```
-
-3. Install and run xLaDe
-
-```sh
 pip install -e .
-xlade
-```
-
-4. Check the xLaDe version and help for a quick verification
-
-```sh
 xlade --version
 xlade --help
 ```
 
+Or install the standalone CLI and Python SDK directly from PyPI:
+
+```sh
+pip install xlade
+xlade --version
+```
+
 ---
 
-## Advanced setup
+## Lean 4 and optional external verifiers
 
-Continue with the steps below if you want to install the associated Lean ecosystem.
-
-1. Install Elan and load into the current terminal:
+1. Install `elan` (the Lean 4 toolchain manager) and load it into your shell:
 
 ```sh
 curl https://elan.lean-lang.org/elan-init.sh -sSf | sh
 source "$HOME/.elan/env"
 ```
 
-2. Download Lean 4 using Elan
+2. Install a Lean 4 toolchain (`leanchecker` is bundled automatically with Lean `v4.29.0` and newer):
 
 ```sh
-elan toolchain install leanprover/lean4:stable
+elan toolchain install leanprover/lean4:v4.29.0
 ```
 
-3. Run doctor command for a quick verification
+3. (Optional) Install independent external `lean4export` 3.1.0 typecheckers (`nanoda_bin`, `con-ron`, or `con-leche`) on `PATH` for multi-kernel consensus replay via `xlade replay --external`.
+
+4. Verify your setup:
 
 ```sh
 xlade doctor
 ```
-
-This completes the installation process of xLaDe.
 
 ---

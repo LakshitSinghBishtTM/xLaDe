@@ -2,14 +2,14 @@
 
 ## Overview
 
-`EXP-008` contains the machine-checked Lean 4 formalization (`XladeSpec.lean`) of xLaDe's theoretical foundations:
+`EXP-008` contains the machine-checked Lean 4 specification (`XladeSpec.lean`, 660 lines, 13 zero-`sorry` theorems) modeling xLaDe's lifecycle architecture as an abstract state-machine calculus over arbitrary elaborator and kernel verification predicates:
 
 1. **Elaborator–Kernel Factorisation & Four-Class Proof Mortality Calculus (`Theorems 1–4`)**:
-   - Proves exhaustive 5-way partitioning of toolchain transitions (`alive`, `typeI_surface`, `typeII_optionRecoverable`, `typeIII_structural`, `typeIV_silentSemantic`).
+   - Proves exhaustive, pairwise-disjoint 5-way partitioning of toolchain transitions (`alive`, `typeI_surface`, `typeII_optionRecoverable`, `typeIII_structural`, `typeIV_silentSemantic`).
    - Proves constructively that `exit_code = 0` (`buildExitZero`) is unsound for semantic reproducibility under Type-IV silent axiom/statement drift, while `semanticPreserved` (`xlade audit`) guarantees kernel acceptance, statement identity, and absence of axiom inflation.
    - Proves soundness of kernel-capsule replay under Type-I surface mortality and non-invasive option shims under Type-II mortality.
 2. **Discrete Intermediate-Value Toolchain Bisection (`Theorems 5–7`)**:
-   - Proves that binary toolchain bisection (`bisectStep`) finds an exact atomic `pass -> fail` transition `f i = true ∧ f (i + 1) = false` even in the presence of non-monotone compiler regressions, achieves global uniqueness under monotone decay, and strictly shrinks search intervals across iterated shim-bisection rounds.
+   - Proves that binary toolchain bisection (`bisectStep`) locates an exact atomic `pass -> fail` transition `f i = true ∧ f (i + 1) = false` even in the presence of non-monotone compiler regressions, achieves global uniqueness under monotone decay, and strictly shrinks search intervals across iterated shim-bisection rounds.
 3. **Workspace Observational Non-Interference & Governance (`Theorems 8–10`)**:
    - Proves that arbitrary command sequences preserve wrapped project immutability (`execSeq_preserves_projectTree`), enforce mode isolation (`stable_mode_isolates_experimental_runs`), and retract cleanly under `xlade clean`.
 4. **Three-Tier Cross-Version Kernel Term Replay & Multi-Kernel Consensus (`Theorems 11–13`)**:

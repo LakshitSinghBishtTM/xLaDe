@@ -1,48 +1,32 @@
-# xLaDe Tools
+# xLaDe tools
 
-This module contains various tools for xLaDe.
-Technically, tools are utilities which can be used by xLaDe CLI, experiments and scripts, etc.
-They are usually an additional layer for xLaDe by which xLaDe can have more features.
+This directory contains self-contained Python utilities that complement the core `xlade` CLI and can be invoked standalone or imported by experiments and scripts.
 
 ---
 
-### Conceptual Examples
+## Shipped tool packages
 
-- Tool for extracting lean code
-- Tool to find errors inside lean files in experiments
-- Tool to check metadata
-- Tool for importing or exporting
-- Tool for translating errors
-- Tool to call AI
+1. `tools/errors/` (`lean-error-hints.py`, `error_rules.sql`, `error_rules.sqlite3`): Runs `lean` on a target `.lean` file and matches compiler diagnostics against a local SQLite rule base (`error_rules.sqlite3`, auto-initialized from `error_rules.sql` if absent) to print concise, human-readable remediation hints.
 
-In addition, users and developers can add any custom tool they would like to xLaDe.  
-This is like a mini-library for xLaDe.  
+```sh
+python tools/errors/lean-error-hints.py path/to/File.lean
+```
 
----
+2. `tools/files_extraction/` (`cat.py`): Lean-aware source inspection utility supporting line-range rendering, import and declaration symbol listing (`--imports`, `--symbols`, `--summary`), compiler diagnostic execution (`--diagnostics`), and SQLite-backed diagnostic explanations (`--diagnostics --explain`).
 
-## Requirement
-
-Suppose I am writing an experiment and I have a helper tool file which does some sort of useful thing (for example translating lean 4 errors to humanized version).  
-If I have that in experiment only, then no other experiment and any other person can use it directly.  
-They will have to copy and rewrite it if they want in separate experiment.   
-So instead of separating it, we add the helper file as a tool.  
-Now, everyone can import it easily and use it directly.  
-This serves use for multiple experiments in addition to CLI.  
+```sh
+python -m tools.files_extraction.cat path/to/File.lean --summary
+python -m tools.files_extraction.cat path/to/File.lean --diagnostics --explain
+```
 
 ---
 
-## Addition
+## Adding a new tool
 
-If there is a utility which may by needed for multiple experiments, multiple users, etc., then it can be added as tool.
-We generally prefer tools having categories. Every tool should be under a specific category, which can be named by its use.  
-The helper tools need to be written in Python, Lean 4 or Bash only due to restraints of projects 
-(I am not good in combining multi-languages projects, so I apologize for that. Otherwise I won't be able to ship)
+Reusable utilities shared across multiple experiments belong under `tools/<category>/` rather than inside a single experiment directory:
 
----
-
-## Note
-
-Tools module is not a focus for us right now, because we first want to make the core xLaDe project better.
-We will develop the tools according to the CLI development and CLI requirements first. For custom use, we ask to the community for help in tools. 
+- Organize each tool under a clear category subdirectory (`tools/<category>/`) with a concise `README`
+- Implement tools in Python (`>=3.14`, standard library only), Lean 4, or POSIX `sh`/`bash` so the repository stays dependency-free at runtime
+- Never mutate user Lean 4 source files unless explicitly requested by a dedicated tool command
 
 ---
