@@ -345,6 +345,29 @@ def test_audit_bisect_and_fragility_parse_flags(monkeypatch, entered):
     assert commands.cmd_replay(["exp-x", "--from"]) == ExitCode.USAGE
     assert commands.cmd_replay(["exp-x", "--archive", "x.ndjson"]) == ExitCode.USAGE
 
+    assert commands.cmd_replay(["--run", "20261218-010000", "--to", "v4.35.0", "--json"]) == ExitCode.OK
+    assert seen_replay[1][1]["run_id"] == "20261218-010000"
+    assert seen_replay[1][1]["exp_id"] is None
+    assert commands.cmd_replay(["exp-x", "--run", "20261218-010000"]) == ExitCode.USAGE
+
+
+def test_json_and_local_flags_dispatch_cleanly(monkeypatch, entered):
+    seen_check = stub(monkeypatch, check, ExitCode.OK)
+    assert commands.cmd_check(["exp-x", "v4.29.0", "--json"]) == ExitCode.OK
+    assert seen_check == [(("exp-x", ["v4.29.0"]), {"as_json": True})]
+
+    seen_diff = stub(monkeypatch, diff, ExitCode.OK)
+    assert commands.cmd_diff(["20261209-031500", "20261210-080000", "--json"]) == ExitCode.OK
+    assert seen_diff == [(("20261209-031500", "20261210-080000"), {"as_json": True})]
+
+    seen_doc = stub(monkeypatch, doctor, ExitCode.OK)
+    assert commands.cmd_doctor(["--json"]) == ExitCode.OK
+    assert seen_doc == [((), {"as_json": True})]
+
+    seen_clean = stub(monkeypatch, clean, ExitCode.OK)
+    assert commands.cmd_clean(["--local"]) == ExitCode.OK
+    assert seen_clean == [((), {"local_only": True})]
+
 
 def test_every_registered_command_is_callable_with_a_list():
     assert set(commands.COMMANDS) == {

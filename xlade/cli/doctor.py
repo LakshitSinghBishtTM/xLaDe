@@ -143,12 +143,89 @@ def _check_state():
     return issues
 
 
-def run():
+def _detect_verifiers():
+    """Locate optional kernel and multi-kernel checkers without failing health checks."""
+    found = []
+    for tool in ("leanchecker", "nanoda_bin", "con-ron", "con-leche"):
+        if shutil.which(tool):
+            found.append(tool)
+            continue
+        elan_home = os.environ.get("ELAN_HOME") or os.path.join(os.path.expanduser("~"), ".elan")
+        tc_root = os.path.join(elan_home, "toolchains")
+        if os.path.isdir(tc_root):
+            for entry in sorted(os.listdir(tc_root), reverse=True):
+                candidate = os.path.join(tc_root, entry, "bin", tool)
+                if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                    found.append(tool)
+                    break
+    return found
+
+
+def _collect_json_report():
+    issues = 0
+    elan_ok = bool(shutil.which("elan"))
+    lake_ok = bool(shutil.which("lake"))
+    if not elan_ok:
+        issues += 1
+    if not lake_ok:
+        issues += 1
+
+    toolchain = None
+    if os.path.isfile("lean-toolchain"):
+        with open("lean-toolchain", encoding="utf-8") as f:
+            toolchain = f.read().strip()
+    else:
+        issues += 1
+
+    mode = _read_text(os.path.join(os.path.expanduser("~"), ".xlade", "mode"), "not set")
+    ws_init = os.path.isdir(".xlade")
+    last_run = _read_text(os.path.join(".xlade", "last-run"), "none") if ws_init else "none"
+    runs_count = 0
+    metrics_corrupted = False
+
+    if ws_init and os.path.isfile(os.path.join(".xlade", "metrics.json")):
+        try:
+            with open(os.path.join(".xlade", "metrics.json"), encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
+                raise ValueError("not a list of runs")
+            runs_count = len(data)
+        except ValueError, OSError:
+            metrics_corrupted = True
+            issues += 1
+
+    return issues, {
+        "healthy": issues == 0,
+        "issues": issues,
+        "dependencies": {
+            "elan": elan_ok,
+            "lake": lake_ok,
+            "lean_toolchain": toolchain,
+            "verifiers": _detect_verifiers(),
+        },
+        "state": {
+            "workspace_initialised": ws_init,
+            "mode": mode,
+            "last_run": last_run,
+            "recorded_runs": runs_count,
+            "metrics_corrupted": metrics_corrupted,
+        },
+    }
+
+
+def run(as_json=False):
+    if as_json:
+        issues, report = _collect_json_report()
+        print(json.dumps(report, indent=2))
+        return ExitCode.OK if issues == 0 else ExitCode.ENVIRONMENT
+
     print()
 
     _section("Dependencies")
     print(f"  {SEP}")
     issues = _check_dependencies()
+    verifiers = _detect_verifiers()
+    _info("verifiers", ", ".join(verifiers) if verifiers else "none detected (optional)")
     print()
 
     _section("State")

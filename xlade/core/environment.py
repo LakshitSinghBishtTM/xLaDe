@@ -49,6 +49,50 @@ def _is_project(path: str) -> bool:
     return any(os.path.isfile(os.path.join(path, marker)) for marker in _PROJECT_MARKERS)
 
 
+def is_standalone_lean_dir(target: str | None) -> bool:
+    """
+    True when `target` names an existing Lean/Lake project directory on disk
+    rather than a bare governed experiment identifier inside `experiments/`.
+    """
+    if not target or not isinstance(target, str) or not os.path.isdir(target) or not _is_project(target):
+        return False
+    is_bare = os.path.basename(target) == target and target not in (".", "..")
+    return not (is_bare and os.path.isfile(os.path.join("experiments", target, "experiment.toml")))
+
+
+def normalize_target_before_enter(target: str) -> str:
+    """Resolve a relative standalone Lean directory to an absolute path before `workspace.enter()`."""
+    return os.path.abspath(target) if is_standalone_lean_dir(target) else target
+
+
+def resolve_standalone_dir(directory: str) -> dict:
+    """Wrap an arbitrary Lean 4 directory on disk as a non-invasive standalone target."""
+    abs_dir = os.path.abspath(directory)
+    base = os.path.basename(abs_dir.rstrip(os.sep)) or abs_dir
+    tc = read_project_toolchain(abs_dir)
+    return {
+        "label": base,
+        "project_dir": abs_dir,
+        "mode": "standalone",
+        "config": {"lean_toolchain": tc} if tc else {},
+        "exp_path": abs_dir,
+        "is_standalone": True,
+    }
+
+
+def lakefile_defines_script(project_dir: str, script_name: str) -> bool:
+    """Return True if `lakefile.lean` in `project_dir` declares `script <script_name>`."""
+    lakefile = os.path.join(project_dir, "lakefile.lean")
+    if not os.path.isfile(lakefile):
+        return False
+    try:
+        with open(lakefile, encoding="utf-8", errors="replace") as f:
+            content = f.read()
+    except OSError:
+        return False
+    return f"script {script_name}" in content or f"script «{script_name}»" in content
+
+
 def find_project_dir(exp_path: str, config: dict) -> str | None:
     """
     Locate the Lean project an experiment wraps.

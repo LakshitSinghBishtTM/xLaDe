@@ -272,3 +272,24 @@ def test_doctor_leaves_a_corrupt_history_for_the_next_run_to_handle(healthy):
     doctor.run()
     assert (healthy / ".xlade" / "metrics.json").read_text() == "{"
     assert [p.name for p in (healthy / ".xlade").iterdir()] == ["metrics.json"]
+
+
+def test_doctor_json_reports_dependencies_verifiers_and_workspace_state(healthy, tools, set_mode, capsys):
+    tools("elan", "lake", "leanchecker", "nanoda_bin")
+    set_mode("experimental")
+    write_history(healthy, [{"experiment_id": "exp-a", "status": "success"}])
+
+    code = doctor.run(as_json=True)
+    payload = json.loads(capsys.readouterr().out)
+
+    assert code == ExitCode.OK
+    assert payload["healthy"] is True
+    assert payload["issues"] == 0
+    assert payload["dependencies"]["elan"] is True
+    assert payload["dependencies"]["lake"] is True
+    assert payload["dependencies"]["lean_toolchain"] == "leanprover/lean4:v4.29.0"
+    assert "leanchecker" in payload["dependencies"]["verifiers"]
+    assert "nanoda_bin" in payload["dependencies"]["verifiers"]
+    assert payload["state"]["workspace_initialised"] is True
+    assert payload["state"]["mode"] == "experimental"
+    assert payload["state"]["recorded_runs"] == 1

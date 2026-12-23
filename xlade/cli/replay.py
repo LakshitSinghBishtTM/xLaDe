@@ -1,10 +1,12 @@
 import json
+import os
 
 from xlade.cli import check as check_cli
 from xlade.cli import run as run_cli
 from xlade.cli.exitcodes import ExitCode
 from xlade.core import environment
 from xlade.core import replay as core_replay
+from xlade.core import runs
 
 SEP = "-" * 100
 VALID_MODE_ARGS = ("overlay", "bridged", "foundation", "all")
@@ -37,6 +39,7 @@ def run(
     save_path=None,
     archive_path=None,
     as_json=False,
+    run_id=None,
 ):
     if mode not in VALID_MODE_ARGS:
         print(f"  [error]  Invalid replay mode: '{mode}' (expected overlay, bridged, foundation, or all).")
@@ -47,6 +50,39 @@ def run(
     resolved_target = _resolve_tc(target_toolchain)
     if isinstance(resolved_target, ExitCode):
         return resolved_target
+
+    if run_id is not None:
+        if not os.path.isdir(".xlade"):
+            print("  [error]  Workspace not initialised.")
+            print("           Run 'xlade init' in this project.")
+            return ExitCode.ENVIRONMENT
+        try:
+            record = runs.load(run_id)
+        except ValueError as exc:
+            print(f"  [error]  {exc}")
+            return ExitCode.USAGE
+        if record is None:
+            print(f"  [error]  Run not found: {run_id}")
+            return ExitCode.USAGE
+        stored_terms = record.get("terms_archive")
+        if isinstance(stored_terms, str) and os.path.isfile(stored_terms):
+            archive_path = stored_terms
+        else:
+            rec_env = record.get("environment") or {}
+            rec_dir = rec_env.get("project_dir")
+            if rec_dir and os.path.isdir(rec_dir):
+                exp_id = rec_dir
+                if source_toolchain is None:
+                    source_toolchain = rec_env.get("toolchain")
+            elif record.get("experiment_id") and os.path.isfile(
+                os.path.join("experiments", record["experiment_id"], "experiment.toml")
+            ):
+                exp_id = record["experiment_id"]
+                if source_toolchain is None:
+                    source_toolchain = rec_env.get("toolchain")
+            else:
+                print(f"  [error]  Run {run_id} has neither stored kernel proof terms nor a local project directory.")
+                return ExitCode.ENVIRONMENT
 
     if archive_path is not None:
         report = core_replay.replay_archive(
@@ -60,14 +96,25 @@ def run(
             return ExitCode.OK if report.get("any_mode_passed") else ExitCode.FAILURE
         return _print_archive_report(archive_path, resolved_target, report)
 
-    loaded = run_cli.load_experiment(exp_id)
-    if isinstance(loaded, ExitCode):
-        return loaded
-    config, exp_path, active_mode = loaded
+    if environment.is_standalone_lean_dir(exp_id):
+        res_t = environment.resolve_standalone_dir(exp_id)
+        config, exp_path, active_mode, project_dir, label = (
+            res_t["config"],
+            res_t["exp_path"],
+            res_t["mode"],
+            res_t["project_dir"],
+            res_t["label"],
+        )
+    else:
+        loaded = run_cli.load_experiment(exp_id)
+        if isinstance(loaded, ExitCode):
+            return loaded
+        config, exp_path, active_mode = loaded
+        project_dir = environment.find_project_dir(exp_path, config)
+        label = exp_id
 
-    project_dir = environment.find_project_dir(exp_path, config)
     if project_dir is None:
-        print(f"  [error]  Experiment '{exp_id}' has no Lean project directory for kernel term replay.")
+        print(f"  [error]  Experiment '{label}' has no Lean project directory for kernel term replay.")
         return ExitCode.CONFIG
 
     resolved_source = _resolve_tc(source_toolchain)
@@ -93,7 +140,7 @@ def run(
         any_ok = any(m.get("passed", False) for m in report.get("modes", {}).values())
         return ExitCode.OK if (report.get("exported") and any_ok) else ExitCode.FAILURE
 
-    return _print_cross_report(exp_id, active_mode, project_dir, effective_source, resolved_target, report)
+    return _print_cross_report(label, active_mode, project_dir, effective_source, resolved_target, report)
 
 
 def _print_mode_lines(modes_dict):

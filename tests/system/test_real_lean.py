@@ -349,3 +349,42 @@ def test_cross_version_kernel_replay_resurrects_type_i_surface_broken_proof(tiny
     )
     assert rep_arch.returncode == ExitCode.OK, rep_arch.stdout
     assert "Status: verified" in rep_arch.stdout
+
+    rep_by_run = xlade(
+        "replay",
+        "--run",
+        run_id,
+        "--to",
+        "v4.35.0",
+        "--mode",
+        "overlay",
+        cwd=elsewhere,
+    )
+    assert rep_by_run.returncode == ExitCode.OK, rep_by_run.stdout
+    assert "Status: verified" in rep_by_run.stdout
+
+
+def test_standalone_lean_directory_audits_and_profiles_fragility_without_workspace_init(xlade, tmp_path):
+    import json as _json
+
+    standalone = tmp_path / "standalone_real_pkg"
+    standalone.mkdir()
+    (standalone / "lean-toolchain").write_text(TOOLCHAIN + "\n")
+    # Omit `defaultTargets` deliberately to verify automatic `[[lean_lib]]` target building
+    (standalone / "lakefile.toml").write_text('name = "standalone_real_pkg"\n\n[[lean_lib]]\nname = "Solo"\n')
+    (standalone / "Solo.lean").write_text("theorem solo_refl (k : Nat) : k + 0 = k := rfl\n")
+
+    aud = xlade("audit", str(standalone), "--json", cwd=tmp_path)
+    assert aud.returncode == ExitCode.OK, aud.stdout + aud.stderr
+    capsule = _json.loads(aud.stdout)
+    assert capsule["sound"] is True
+    assert capsule["counts"]["user_theorems"] == 1
+    assert "Solo" in capsule["modules"]
+    assert not (standalone / ".xlade").exists()
+    assert not (tmp_path / ".xlade").exists()
+
+    frag = xlade("fragility", str(standalone), "--static-only", "--json", cwd=tmp_path)
+    assert frag.returncode == ExitCode.OK, frag.stdout + frag.stderr
+    f_data = _json.loads(frag.stdout)
+    assert f_data["declarations"] == 1
+    assert f_data["risk_tier"] == "LOW"

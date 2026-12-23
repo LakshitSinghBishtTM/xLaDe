@@ -39,6 +39,7 @@ where = ["."]
 include = ["xlade*", "tools*"]
 
 [tool.setuptools.package-data]
+"xlade" = ["py.typed"]
 "tools.errors" = ["*.sql", "*.sqlite3"]
 
 [tool.pytest.ini_options]

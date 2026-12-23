@@ -11,18 +11,31 @@ SEP = "-" * 100
 
 
 def run(exp_id, toolchains, try_shims=True, as_json=False):
-    loaded = run_cli.load_experiment(exp_id)
-    if isinstance(loaded, ExitCode):
-        return loaded
-    config, exp_path, mode = loaded
-
-    exp_type, entry = config.get("type"), config.get("entry")
-    if exp_type not in ("script-policy", "lean-policy") or not entry:
-        print(f"  [error]  Experiment '{exp_id}' has no entry point to bisect under toolchains.")
-        return ExitCode.CONFIG
-    if exp_type == "script-policy" and not os.path.isfile(entry):
-        print(f"  [error]  Entry script not found: {entry}")
-        return ExitCode.CONFIG
+    is_standalone = environment.is_standalone_lean_dir(exp_id)
+    if is_standalone:
+        res_t = environment.resolve_standalone_dir(exp_id)
+        config, exp_path, mode, project_dir, label = (
+            res_t["config"],
+            res_t["exp_path"],
+            res_t["mode"],
+            res_t["project_dir"],
+            res_t["label"],
+        )
+        exp_type, entry = "standalone-dir", None
+    else:
+        loaded = run_cli.load_experiment(exp_id)
+        if isinstance(loaded, ExitCode):
+            return loaded
+        config, exp_path, mode = loaded
+        project_dir = environment.find_project_dir(exp_path, config)
+        label = exp_id
+        exp_type, entry = config.get("type"), config.get("entry")
+        if exp_type not in ("script-policy", "lean-policy") or not entry:
+            print(f"  [error]  Experiment '{exp_id}' has no entry point to bisect under toolchains.")
+            return ExitCode.CONFIG
+        if exp_type == "script-policy" and not os.path.isfile(entry):
+            print(f"  [error]  Entry script not found: {entry}")
+            return ExitCode.CONFIG
 
     names = list(dict.fromkeys(check_cli.normalize(tc) for tc in toolchains))
     if len(names) < 2:
@@ -43,13 +56,13 @@ def run(exp_id, toolchains, try_shims=True, as_json=False):
             return lean.LeanResult(success=False, returncode=1, stderr=f"elan could not install {tc_name}")
 
         if not active_shims:
-            return _execute(exp_type, entry, exp_path, {"ELAN_TOOLCHAIN": tc_name})
+            return _execute(exp_type, entry, exp_path, project_dir, {"ELAN_TOOLCHAIN": tc_name})
 
         flags = shim.flags_for_shims(active_shims)
         with shim.virtual_sysroot_env(tc_name, flags) as env_override:
             if env_override is None:
                 return lean.LeanResult(success=False, returncode=1, stderr=f"could not create shim for {tc_name}")
-            return _execute(exp_type, entry, exp_path, env_override)
+            return _execute(exp_type, entry, exp_path, project_dir, env_override)
 
     report = core_bisect.run_iterated_bisect(names, probe, try_shims=try_shims)
 
@@ -58,7 +71,7 @@ def run(exp_id, toolchains, try_shims=True, as_json=False):
         return _exit_for(report.overall_status)
 
     print()
-    print(f"  Bisecting experiment: {exp_id}")
+    print(f"  Bisecting target:     {label}")
     print(f"  Mode:                 {mode}")
     print(f"  Range:                {names[0]} .. {names[-1]} ({len(names)} toolchains)")
     print(f"  External shims:       {'enabled' if try_shims else 'disabled'}")
@@ -95,9 +108,16 @@ def run(exp_id, toolchains, try_shims=True, as_json=False):
     return _exit_for(report.overall_status)
 
 
-def _execute(exp_type, entry, exp_path, env):
+def _execute(exp_type, entry, exp_path, project_dir, env):
+    if exp_type == "standalone-dir":
+        return lean.run_isolated_project_build(project_dir, env=env)
     if exp_type == "script-policy":
         return lean.run_script(entry, passthrough=False, env=env)
+    has_lakefile = os.path.isfile(os.path.join(exp_path, "lakefile.lean")) or os.path.isfile(
+        os.path.join(exp_path, "lakefile.toml")
+    )
+    if has_lakefile and not environment.lakefile_defines_script(exp_path, "enforceReview"):
+        return lean.run_isolated_project_build(project_dir or exp_path, env=env)
     return lean.run_lake_script("enforceReview", cwd=exp_path, passthrough=False, env=env)
 
 

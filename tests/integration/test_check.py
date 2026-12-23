@@ -239,3 +239,30 @@ def test_no_output_is_said_so():
 def test_a_very_long_line_is_cut_short():
     shortened = check.first_error("error: " + "x" * 300)
     assert len(shortened) == 90 and shortened.endswith("...")
+
+
+def test_check_json_mode_and_standalone_directory_target(toolchain_workspace, tmp_path, monkeypatch, capsys):
+    import json
+
+    assert check.run("exp-x", ["v4.29.0", "v4.32.2"], as_json=True) == ExitCode.FAILURE
+    payload = json.loads(output(capsys))
+    assert payload["target"] == "exp-x"
+    assert payload["passed_all"] is False
+    assert payload["first_failure"] == V32
+    assert payload["results"][0]["passed"] is True
+    assert payload["results"][1]["decay_code"] == "C2_IDENTIFIER_DEPRECATION"
+
+    standalone = tmp_path / "standalone_check_pkg"
+    standalone.mkdir()
+    (standalone / "lean-toolchain").write_text(f"{V29}\n")
+    (standalone / "lakefile.toml").write_text('name = "standalone_check_pkg"\n')
+    monkeypatch.setattr(
+        lean,
+        "run_isolated_project_build",
+        lambda project_dir, env=None: lean.LeanResult(success=True, returncode=0),
+    )
+    assert check.run(str(standalone), ["v4.29.0"], as_json=True) == ExitCode.OK
+    st_payload = json.loads(output(capsys))
+    assert st_payload["mode"] == "standalone"
+    assert st_payload["passed_all"] is True
+    assert not (standalone / ".xlade").exists()

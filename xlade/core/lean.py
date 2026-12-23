@@ -143,21 +143,68 @@ def run_lake_script(
 def run_lake_build(
     cwd: str | None = None,
     passthrough: bool = True,
+    env: dict[str, str] | None = None,
+    targets: list[str] | tuple[str, ...] = (),
 ) -> LeanResult:
     """
-    Run `lake build` in the given directory.
+    Run `lake build [targets...]` in the given directory.
 
-    Used for lean-policy experiments that require a full build.
+    Used for lean-policy experiments and isolated standalone project probes.
     """
     missing = _require("lake")
     if missing is not None:
         return missing
-    return _run(["lake", "build"], cwd=cwd, passthrough=passthrough)
+    return _run(["lake", "build", *targets], cwd=cwd, passthrough=passthrough, env=env)
+
+
+def run_isolated_project_build(
+    project_dir: str,
+    env: dict[str, str] | None = None,
+) -> LeanResult:
+    """
+    Build a Lean 4 project inside an ephemeral `/tmp` copy so zero bytes (not
+    even `.lake/build/` artifacts) are written or mutated in `project_dir`.
+    """
+    import tempfile
+
+    from xlade.core import audit
+
+    merged_env = dict(os.environ)
+    elan_bin = os.path.join(os.environ.get("ELAN_HOME") or os.path.expanduser("~/.elan"), "bin")
+    if os.path.isdir(elan_bin) and elan_bin not in merged_env.get("PATH", "").split(os.pathsep):
+        merged_env["PATH"] = f"{elan_bin}{os.pathsep}{merged_env.get('PATH', '')}"
+    if env:
+        merged_env.update(env)
+
+    with tempfile.TemporaryDirectory(prefix="xlade-probe-") as tmp_dir:
+        sandbox = os.path.join(tmp_dir, "project")
+        shutil.copytree(
+            project_dir,
+            sandbox,
+            symlinks=True,
+            ignore=shutil.ignore_patterns(".git", ".lake", ".xlade", "build"),
+        )
+        pkgs_src = os.path.join(project_dir, ".lake", "packages")
+        if os.path.isdir(pkgs_src):
+            os.makedirs(os.path.join(sandbox, ".lake"), exist_ok=True)
+            os.symlink(pkgs_src, os.path.join(sandbox, ".lake", "packages"))
+
+        result = run_lake_build(cwd=sandbox, passthrough=False, env=merged_env)
+        if not result.success:
+            return result
+
+        if not audit.discover_modules(sandbox):
+            extra_libs = audit._declared_lean_libs(sandbox)
+            if extra_libs:
+                return run_lake_build(cwd=sandbox, passthrough=False, env=merged_env, targets=tuple(extra_libs))
+        return result
 
 
 def run_lean_file(
     path: str,
     passthrough: bool = False,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
 ) -> LeanResult:
     """
     Run `lean <path>` and return the result.
@@ -168,7 +215,7 @@ def run_lean_file(
     missing = _require("lean")
     if missing is not None:
         return missing
-    return _run(["lean", path], passthrough=passthrough)
+    return _run(["lean", path], cwd=cwd, passthrough=passthrough, env=env)
 
 
 def run_script(
