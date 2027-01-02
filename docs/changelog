@@ -6,7 +6,7 @@ Note that some changes may be not written here.
 
 ---
 
-## [2.3.0] — 2026-12-18
+## [2.3.0] — 2027-01-02
 
 ### Highlights
 - `xlade replay` adds cross-release `lean4export` (v3.1.0 NDJSON) CIC kernel proof-term export and three-tier cross-version kernel replay (`overlay`, `bridged`, and `foundation`), plus `--run <run-id>` replay for imported bundles
