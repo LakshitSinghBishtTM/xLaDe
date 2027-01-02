@@ -3,7 +3,7 @@ import sys
 from xlade.cli.commands import COMMANDS, EASTER_EGGS, unknown_command
 from xlade.cli.exitcodes import ExitCode
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 MODEL = "Hippasus"
 LICENSE = "GPL-3.0"
 FULL_FORM = "eXperimental Lean 4 advanced Development ecosystem"
@@ -44,16 +44,17 @@ def print_help():
     rebuild <run-id>            Recreate the environment of a recorded run and run it again
       --restore                 Rebuild the recorded revision in a separate copy of the project
       --force                   Rebuild the project as it is now, even if it has drifted
-    diff <run-a> <run-b>        Show what changed between two recorded runs (including semantic drift)
-    check <experiment-id>       Build an experiment under several toolchains and report which fail
+    diff <run-a> <run-b>        Show what changed between two recorded runs (--json for CI)
+    check <target>              Build an experiment or Lean directory under several toolchains
       <toolchain>...            Toolchains to try, such as v4.29.0 or leanprover/lean4:v4.32.2
-    audit <experiment-id>       Verify compiled theorem statements, axioms, and leanchecker replay
-    bisect <experiment-id>      Binary-search breaking toolchains and test zero-edit option shims
-    fragility <experiment-id>   Compute static and perturbation Proof Fragility Index (PFI)
-    export <run-id> [file]      Pack a recorded run, project, and optional --capsule into one file
+    audit <target>              Verify compiled theorem statements, axioms, and leanchecker replay
+    bisect <target>             Binary-search breaking toolchains and test zero-edit option shims
+    fragility <target>          Compute static and perturbation Proof Fragility Index (PFI)
+    replay <target>             Export lean4export CIC proof terms and replay across Lean kernels
+    export <run-id> [file]      Pack a recorded run, project, --capsule, and --terms into one file
     import <file>               Add a run packed by export to this workspace
-    doctor                      Check dependencies, workspace state and run history
-    clean                       Remove all xLaDe workspace state
+    doctor                      Check dependencies, verification tools, workspace state and history
+    clean                       Remove xLaDe workspace state (--local keeps global ~/.xlade/mode)
     --version                   Show the current version
     --help                      Show this help message
 

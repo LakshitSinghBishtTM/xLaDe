@@ -18,6 +18,7 @@ from xlade.cli import (
     list_runs,
     mode,
     rebuild,
+    replay,
     run,
 )
 from xlade.cli.exitcodes import ExitCode
@@ -229,11 +230,13 @@ def test_export_makes_the_file_name_absolute_before_the_workspace_is_entered(mon
     assert commands.cmd_export(["20261209-031500", "out.tar"]) == ExitCode.OK
     assert commands.cmd_export(["20261209-031500"]) == ExitCode.OK
     assert commands.cmd_export(["20261209-031500", "cap.tar", "--capsule"]) == ExitCode.OK
+    assert commands.cmd_export(["20261209-031500", "full.tar", "--capsule", "--terms"]) == ExitCode.OK
 
     assert seen == [
         (("20261209-031500", str(tmp_path / "out.tar")), {}),
         (("20261209-031500", None), {}),
         (("20261209-031500", str(tmp_path / "cap.tar")), {"include_capsule": True}),
+        (("20261209-031500", str(tmp_path / "full.tar")), {"include_capsule": True, "include_terms": True}),
     ]
 
 
@@ -269,6 +272,7 @@ def test_import_makes_the_file_name_absolute_before_the_workspace_is_entered(mon
         (commands.cmd_audit, audit, ["exp-x"]),
         (commands.cmd_bisect, bisect, ["exp-x", "v4.29.0", "v4.34.0"]),
         (commands.cmd_fragility, fragility, ["exp-x"]),
+        (commands.cmd_replay, replay, ["exp-x"]),
         (commands.cmd_export, export_run, ["20261209-031500"]),
         (commands.cmd_import, import_run, ["run.tar"]),
         (commands.cmd_doctor, doctor, []),
@@ -317,6 +321,53 @@ def test_audit_bisect_and_fragility_parse_flags(monkeypatch, entered):
     assert commands.cmd_fragility([]) == ExitCode.USAGE
     assert commands.cmd_fragility(["exp-x", "--toolchain"]) == ExitCode.USAGE
 
+    seen_replay = stub(monkeypatch, replay, ExitCode.OK)
+    assert (
+        commands.cmd_replay(
+            ["exp-x", "--from", "v4.29.0", "--to", "v4.35.0", "--mode", "overlay", "--external", "--json"]
+        )
+        == ExitCode.OK
+    )
+    assert seen_replay[0] == (
+        (),
+        {
+            "exp_id": "exp-x",
+            "source_toolchain": "v4.29.0",
+            "target_toolchain": "v4.35.0",
+            "mode": "overlay",
+            "run_external": True,
+            "save_path": None,
+            "archive_path": None,
+            "as_json": True,
+        },
+    )
+    assert commands.cmd_replay([]) == ExitCode.USAGE
+    assert commands.cmd_replay(["exp-x", "--from"]) == ExitCode.USAGE
+    assert commands.cmd_replay(["exp-x", "--archive", "x.ndjson"]) == ExitCode.USAGE
+
+    assert commands.cmd_replay(["--run", "20261218-010000", "--to", "v4.35.0", "--json"]) == ExitCode.OK
+    assert seen_replay[1][1]["run_id"] == "20261218-010000"
+    assert seen_replay[1][1]["exp_id"] is None
+    assert commands.cmd_replay(["exp-x", "--run", "20261218-010000"]) == ExitCode.USAGE
+
+
+def test_json_and_local_flags_dispatch_cleanly(monkeypatch, entered):
+    seen_check = stub(monkeypatch, check, ExitCode.OK)
+    assert commands.cmd_check(["exp-x", "v4.29.0", "--json"]) == ExitCode.OK
+    assert seen_check == [(("exp-x", ["v4.29.0"]), {"as_json": True})]
+
+    seen_diff = stub(monkeypatch, diff, ExitCode.OK)
+    assert commands.cmd_diff(["20261209-031500", "20261210-080000", "--json"]) == ExitCode.OK
+    assert seen_diff == [(("20261209-031500", "20261210-080000"), {"as_json": True})]
+
+    seen_doc = stub(monkeypatch, doctor, ExitCode.OK)
+    assert commands.cmd_doctor(["--json"]) == ExitCode.OK
+    assert seen_doc == [((), {"as_json": True})]
+
+    seen_clean = stub(monkeypatch, clean, ExitCode.OK)
+    assert commands.cmd_clean(["--local"]) == ExitCode.OK
+    assert seen_clean == [((), {"local_only": True})]
+
 
 def test_every_registered_command_is_callable_with_a_list():
     assert set(commands.COMMANDS) == {
@@ -330,6 +381,7 @@ def test_every_registered_command_is_callable_with_a_list():
         "audit",
         "bisect",
         "fragility",
+        "replay",
         "export",
         "import",
         "doctor",

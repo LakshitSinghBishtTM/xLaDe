@@ -1,21 +1,19 @@
-# xLaDe Scripts
+# xLaDe scripts
 
-This directory contains all the bash scripts used in xLaDe.
-Any script used in CLI, experiments, workflows, tools, etc. must be put here.
-
----
-
-## Scripts Idea
-
-We intentionally use scripts/ directory for any script for centralised use.
-If a script is inside an experiment or tool only, then it is restricted for use there only and difficult to find.
-But with the script/ directory, people can find and use scripts easily.
+This directory centralizes POSIX shell runners used by `script-policy` experiments and repository maintenance workflows.
 
 ---
 
-## Caution
+## Layout
 
-Please read the scripts before running.
-Do NOT run arbitrary scripts blindly.
+- `scripts/experiments/`: Reproducible entry scripts invoked by `xlade run`, `xlade rebuild`, `xlade check`, `xlade bisect`, and `xlade fragility` for `script-policy` experiments (`EXP-003` through `EXP-007`). Scripts honor `XLADE_PROJECT_DIR` when executing isolated historical checkouts under `xlade rebuild --restore`.
+- `scripts/extra/`: Optional helper scripts for repository setup and maintenance.
+
+---
+
+## Safety guidelines
+
+- Scripts in `scripts/experiments/` must never edit tracked source files inside wrapped Lean 4 projects.
+- Review unfamiliar shell scripts before executing them in `experimental` mode.
 
 ---

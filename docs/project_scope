@@ -1,27 +1,29 @@
-# Project Scope
+# Project scope
 
-This document explains the scope of xLaDe.
-This is written to avoid scope creep in our project.
-
----
-
-## What xLaDe Is Not
-
-- Proof assistant
-- A Lean 4 library like mathlib
-- Automated theorem proving supporter for Lean 4
-- Dependency of Lean 4
-- A substitute of Elan or Lake
-- Custom proof verifier of Lean 4
+This document defines the architectural boundaries of xLaDe.
 
 ---
 
-## Out of Scope
+## What xLaDe is
 
-- Supporting other OSes than Linux
-- Verification programme of mathematics
-- A GUI application
-- Building own proof assistant
-- Backward compatibility of Lean 4
+- A non-invasive Linux command-line orchestration layer and typed Python SDK (`import xlade`) for Lean 4 proof lifecycle assurance, reproducibility, and kernel-level proof preservation
+- An immutable-project observer that captures environment snapshots, verifies Semantic Proof Capsules, bisects breaking toolchains via Virtual Sysroots, scores proof fragility, and replays compiled `lean4export` 3.1.0 CIC proof terms across Lean 4 kernels and external typecheckers
+
+---
+
+## What xLaDe is not
+
+- Not a theorem prover, custom proof assistant, or fork of Lean 4
+- Not a Lean 4 mathematical library (such as Mathlib)
+- Not an automated tactic synthesizer or interactive IDE/GUI
+- Not a replacement for `elan` or `lake`
+
+---
+
+## Out of scope
+
+- Native Windows or macOS guarantees (Virtual Sysroot `/proc/self/exe` overlays target POSIX Linux)
+- Modifying or patching Lean 4 compiler internals to force surface-language backward compatibility
+- Graphical desktop or web interfaces
 
 ---

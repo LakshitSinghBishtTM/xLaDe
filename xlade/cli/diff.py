@@ -1,3 +1,4 @@
+import json
 import os
 
 from xlade.cli.exitcodes import ExitCode
@@ -7,7 +8,7 @@ SEP = "-" * 100
 NAMES = ("run A", "run B")
 
 
-def run(run_a, run_b):
+def run(run_a, run_b, as_json=False):
     if not os.path.isdir(".xlade"):
         print("  [error]  Workspace not initialised.")
         print("           Run 'xlade init' in this project.")
@@ -21,18 +22,34 @@ def run(run_a, run_b):
         records.append(record)
     first, second = records
 
+    run_diffs = _run_differences(first, second)
+    old, new = first["environment"], second["environment"]
+    env_diffs = environment.compare(old, new, names=NAMES)
+    host_diffs = [f"host {line}" for line in environment.host_differences(old, new, names=NAMES)]
+    sem_diffs = audit.compare_capsules(first.get("capsule"), second.get("capsule"), names=NAMES)
+    changes = env_diffs + host_diffs + sem_diffs
+
+    if as_json:
+        payload = {
+            "run_a": {"run_id": run_a, "experiment_id": first.get("experiment_id"), "status": first.get("status")},
+            "run_b": {"run_id": run_b, "experiment_id": second.get("experiment_id"), "status": second.get("status")},
+            "run_differences": run_diffs,
+            "environment_differences": env_diffs,
+            "host_differences": host_diffs,
+            "semantic_differences": sem_diffs,
+            "identical": not (run_diffs or changes),
+        }
+        print(json.dumps(payload, indent=2))
+        return ExitCode.OK
+
     print()
     print(f"  A  {_describe(run_a, first)}")
     print(f"  B  {_describe(run_b, second)}")
     print(f"  {SEP}")
 
-    for line in _run_differences(first, second):
+    for line in run_diffs:
         print(f"  [diff]   {line}")
 
-    old, new = first["environment"], second["environment"]
-    changes = environment.compare(old, new, names=NAMES)
-    changes += [f"host {line}" for line in environment.host_differences(old, new, names=NAMES)]
-    changes += audit.compare_capsules(first.get("capsule"), second.get("capsule"), names=NAMES)
     for line in changes:
         print(f"  [diff]   {line}")
     if not changes:

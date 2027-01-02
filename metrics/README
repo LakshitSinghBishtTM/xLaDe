@@ -1,49 +1,30 @@
-# xLaDe Metrics
+# xLaDe metrics
 
-Metrics are used to measure the performance in xLaDe.
-They can be used to measure CLI, experiments, scripts, performance etc.
-Metrics should be quantitative, measurable, and comparable.
+xLaDe records structured, crash-safe execution telemetry and quantitative proof-lifecycle assurance measurements without modifying target Lean 4 repositories.
 
 ---
 
-## Examples:
+## Workspace execution telemetry
 
-- Benchmarking xLaDe 
-- Total time to get output of experiment
-- CLI overhead
-- Installation time
-- Tools, scripts, etc. timings
-- Resource usage
-- RAM, CPU, and other resource usage
-- Comparison between xLaDe and other tools
+Every `xlade run` and `xlade rebuild` atomically appends an entry to `.xlade/metrics.json` (`xlade/core/metrics.py`) via write-temp-and-rename (`xlade/core/atomic.py`), linking each execution to its immutable snapshot in `.xlade/runs/<run-id>.json`:
 
-and so on.
+- `experiment_id`, `experiment_name`, and `type` (`lean-policy` or `script-policy`)
+- `mode` (`experimental`, `stable`, or `onboarding`)
+- `lean_toolchain` and UTC/local `timestamp`
+- `status` (`success`, `failed`, `skipped`, `error`, or `simulated`)
+- `run_id` linking to the full environment snapshot and optional Semantic Proof Capsule
 
----
-
-## Non-metrics
-
-- Benchmarking Lean 4
-
-//--
-Jailbreak idea - Create an experiment with Lean 4
-Then benchmark Lean 4 as an experiment
---//
+If `.xlade/metrics.json` is ever externally corrupted, xLaDe preserves the damaged file as `.xlade/metrics.json.corrupt-<timestamp>` rather than discarding history (`xlade doctor` inspects history health non-destructively).
 
 ---
 
-## Purpose
+## Proof lifecycle assurance metrics
 
-- Helping make xLaDe better
-- Reducing friction
-- Evaluating xLaDe performance 
+All assurance subcommands emit machine-readable JSON (`--json`) for longitudinal benchmarking and CI gates:
 
----
-
-## Current Status
-
-We haven't developed metrics yet.
-But it would be eventually developed.
-We request community to come up with some ideas and help in its development.
+1. Semantic capsule metrics (`xlade audit --json`): Module count, user vs. total theorem counts, definition and inductive counts, canonical statement SHA-256 digest, transitive TCB axiom footprint, and `leanchecker` replay verdict.
+2. Fragility metrics (`xlade fragility --json`): Comment- and string-stripped declaration counts, static hazard tallies (`unconstrained_simp`, `solver_tactics`, `positional_binders`, `macro_escapes`, `proof_gaps`), Virtual Sysroot chaos failure rate, composite Proof Fragility Index ($PFI \in [0, 1]$), and risk tier (`LOW`, `MODERATE`, `HIGH`, `CRITICAL`).
+3. Bisection metrics (`xlade bisect --json`): Total compiler probes executed vs. linear scan length, exact `pass -> fail` release transitions, 8-class Proof Decay Taxonomy codes (`C1`–`C8`), and zero-edit Virtual Sysroot shim recovery verdicts.
+4. Kernel replay metrics (`xlade replay --json`): Exported `lean4export` 3.1.0 closure declaration count, deduplicated DAG expression node count, per-tier (`overlay`, `bridged`, `foundation`) theorem and project-declaration acceptance counts, injected stdlib polyfill count, and external checker (`nanoda_bin`, `con-ron`, `con-leche`) verification timings.
 
 ---

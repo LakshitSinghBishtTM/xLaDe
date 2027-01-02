@@ -608,3 +608,66 @@ def test_ensure_toolchain_installs_anyway_when_only_the_listing_failed(elan):
     # elan toolchain install is a no-op for a toolchain that is already there.
     elan.listing = lean.LeanResult(success=False, returncode=1, stderr="elan: something broke")
     assert environment.ensure_toolchain(TOOLCHAIN) == "installed"
+
+
+# --- standalone Lean directory resolution -----------------------------------------
+
+
+def test_is_standalone_lean_dir_distinguishes_projects_from_governed_experiments(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert environment.is_standalone_lean_dir(None) is False
+    assert environment.is_standalone_lean_dir("") is False
+    assert environment.is_standalone_lean_dir("missing-dir") is False
+
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert environment.is_standalone_lean_dir(str(plain)) is False
+
+    ext = tmp_path / "ext_lean_pkg"
+    ext.mkdir()
+    (ext / "lakefile.toml").write_text('name = "ext"\n')
+    assert environment.is_standalone_lean_dir(str(ext)) is True
+    assert environment.is_standalone_lean_dir("ext_lean_pkg") is True
+
+    # If a bare name collides with `experiments/<name>/experiment.toml`, governed ID wins;
+    # an explicit relative path `./<name>` selects the standalone directory.
+    (tmp_path / "experiments" / "exp-collide").mkdir(parents=True)
+    (tmp_path / "experiments" / "exp-collide" / "experiment.toml").write_text('id = "EXP-C"\n')
+    collide_dir = tmp_path / "exp-collide"
+    collide_dir.mkdir()
+    (collide_dir / "lean-toolchain").write_text("leanprover/lean4:v4.29.0\n")
+    assert environment.is_standalone_lean_dir("exp-collide") is False
+    assert environment.is_standalone_lean_dir("./exp-collide") is True
+
+
+def test_normalize_target_and_resolve_standalone_dir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    pkg = tmp_path / "sub" / "my_pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "lean-toolchain").write_text("leanprover/lean4:v4.35.0\n")
+
+    assert environment.normalize_target_before_enter("exp-008-formal-spec") == "exp-008-formal-spec"
+    assert environment.normalize_target_before_enter("sub/my_pkg") == str(pkg)
+
+    resolved = environment.resolve_standalone_dir("sub/my_pkg")
+    assert resolved == {
+        "label": "my_pkg",
+        "project_dir": str(pkg),
+        "mode": "standalone",
+        "config": {"lean_toolchain": "leanprover/lean4:v4.35.0"},
+        "exp_path": str(pkg),
+        "is_standalone": True,
+    }
+
+
+def test_lakefile_defines_script_detects_plain_and_guillemet_declarations(tmp_path):
+    assert environment.lakefile_defines_script(str(tmp_path), "enforceReview") is False
+
+    (tmp_path / "lakefile.lean").write_text("import Lake\nopen Lake DSL\npackage foo\n")
+    assert environment.lakefile_defines_script(str(tmp_path), "enforceReview") is False
+
+    (tmp_path / "lakefile.lean").write_text("script enforceReview do\n  return 0\n")
+    assert environment.lakefile_defines_script(str(tmp_path), "enforceReview") is True
+
+    (tmp_path / "lakefile.lean").write_text("script «enforceReview» do\n  return 0\n")
+    assert environment.lakefile_defines_script(str(tmp_path), "enforceReview") is True

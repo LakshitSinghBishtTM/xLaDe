@@ -1,32 +1,43 @@
-# Release Checklist
+# Release checklist
 
-This document lists every file that needs updating before a new release.
-If you are updating xLaDe into a new version, please check and complete all of it.
-
----
-
-## Version Bump
-
-1. root files
-
-| File                 | What to change                                     |
-|----------------------|----------------------------------------------------|
-| README.md            | version in top badge                               |
-| pyproject.toml       | version = "x.y.z" under `[project]`                |
-| CITATION.cff         | version: "x.y.z" and `date-released:`              |
-| lake-manifest.json   | "version": "x.y.z"                                 |
-
-2. inside files
-
-| File                 | What to change                                     |
-|----------------------|----------------------------------------------------|
-| docs/version         | The version string                                 |
-| xlade/cli/main.py    | VERSION = "x.y.z" at the top                       |
-| docs/changelog       | changes made in the version                        |
+This document lists every file that must be updated together when bumping xLaDe to a new version (verified automatically by `tests/static/test_project_consistency.py`).
 
 ---
 
-## Version Update
+## Version bump
+
+1. Root metadata files
+
+| File | What to update |
+| --- | --- |
+| `README.md` | Version badge at top of file |
+| `pyproject.toml` | `version = "x.y.z"` under `[project]` |
+| `CITATION.cff` | `version: 'x.y.z'` and `date-released:` |
+| `lake-manifest.json` | `"version": "x.y.z"` |
+
+2. Package and documentation files
+
+| File | What to update |
+| --- | --- |
+| `docs/version` | Exact version string `x.y.z` |
+| `xlade/__init__.py` | `__version__ = "x.y.z"` |
+| `xlade/cli/main.py` | `VERSION = "x.y.z"` |
+| `docs/changelog` | Release entry `## [x.y.z] — YYYY-MM-DD` |
+
+---
+
+## Verification before tagging
+
+```bash
+isort . --check-only
+black . --check
+flake8 .
+pytest tests/ -v
+```
+
+---
+
+## Tagging and publication
 
 ```bash
 git tag v<version>
@@ -35,12 +46,11 @@ git push origin v<version>
 
 ---
 
-## After Release
+## Post-release distribution
 
-- Create a torrent and seed
-- Update the Zenodo record
-- Update the torrent file in assets/torrent/
-- Update magnet link in docs/official_sources
-- Update website
+- Create and seed the release torrent and update `assets/torrent/`
+- Update magnet metadata in `docs/official_sources`
+- Verify Zenodo DOI archival and PyPI wheel/sdist publication
+- Update official project mirrors and website
 
 ---

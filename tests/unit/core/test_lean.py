@@ -183,3 +183,51 @@ def test_os_errors_become_failed_results(installed, run_log):
     assert result.stderr.startswith("OS error running lean Main.lean:")
     assert "Permission denied" in result.stderr
     assert result.command == ["lean", "Main.lean"]
+
+
+def test_run_lake_build_passes_explicit_targets(installed, run_log):
+    result = lean.run_lake_build(cwd="proj", passthrough=False, targets=("CoreLib", "ExtraLib"))
+
+    assert result.success
+    assert run_log.calls[0][0] == ["lake", "build", "CoreLib", "ExtraLib"]
+    assert run_log.calls[0][1]["cwd"] == "proj"
+
+
+def test_run_isolated_project_build_uses_ephemeral_sandbox_and_never_mutates_source(tmp_path, monkeypatch):
+    project = tmp_path / "source_pkg"
+    (project / ".lake" / "packages" / "dep").mkdir(parents=True)
+    (project / ".lake" / "packages" / "dep" / "README").write_text("cached-dep\n")
+    (project / "lean-toolchain").write_text("leanprover/lean4:v4.29.0\n")
+    (project / "lakefile.toml").write_text('name = "source_pkg"\n\n[[lean_lib]]\nname = "HiddenLib"\n')
+    (project / "HiddenLib.lean").write_text("theorem ok : True := trivial\n")
+
+    def snap(root):
+        return {str(p.relative_to(root)): p.read_bytes() if p.is_file() else "DIR" for p in sorted(root.rglob("*"))}
+
+    before = snap(project)
+    seen_builds = []
+
+    def fake_lake_build(cwd=None, passthrough=True, env=None, targets=()):
+        from pathlib import Path
+
+        sandbox_path = Path(cwd)
+        assert sandbox_path != project
+        assert (sandbox_path / ".lake" / "packages").is_symlink()
+        assert (sandbox_path / ".lake" / "packages" / "dep" / "README").read_text() == "cached-dep\n"
+        # Simulate Lake writing build artifacts inside the sandbox without touching `project`
+        (sandbox_path / ".lake" / "build" / "lib").mkdir(parents=True, exist_ok=True)
+        if targets:
+            (sandbox_path / ".lake" / "build" / "lib" / "HiddenLib.olean").write_bytes(b"olean")
+        seen_builds.append((tuple(targets), env.get("ELAN_TOOLCHAIN")))
+        return lean.LeanResult(success=True, returncode=0)
+
+    monkeypatch.setattr(lean, "run_lake_build", fake_lake_build)
+
+    res = lean.run_isolated_project_build(str(project), env={"ELAN_TOOLCHAIN": "leanprover/lean4:v4.35.0"})
+    assert res.success is True
+    # Default build found no `.olean`, so explicit `[[lean_lib]]` fallback built `HiddenLib`
+    assert seen_builds == [
+        ((), "leanprover/lean4:v4.35.0"),
+        (("HiddenLib",), "leanprover/lean4:v4.35.0"),
+    ]
+    assert snap(project) == before

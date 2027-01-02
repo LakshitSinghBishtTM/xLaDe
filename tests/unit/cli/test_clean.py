@@ -65,3 +65,16 @@ def test_clean_only_touches_the_current_directory(initialized_project, monkeypat
 
     assert not (inner / ".xlade").exists()
     assert (initialized_project / ".xlade" / "experiments.lock").is_file()
+
+
+def test_clean_local_only_preserves_global_mode(initialized_project, isolated_home, capsys):
+    (isolated_home / ".xlade").mkdir()
+    (isolated_home / ".xlade" / "mode").write_text("experimental\n")
+
+    clean.run(local_only=True)
+
+    out = capsys.readouterr().out
+    assert not (initialized_project / ".xlade").exists()
+    assert (isolated_home / ".xlade" / "mode").read_text() == "experimental\n"
+    assert "[keep]     ~/.xlade/" in out
+    assert "1 item(s) removed." in out

@@ -1,144 +1,67 @@
-# xLaDe Architecture
+# xLaDe architecture
 
-This document explains the architecture of xLaDe.
+xLaDe is a Linux command-line orchestration framework and Python library for non-invasive Lean 4 proof lifecycle assurance, reproducibility, and kernel-level proof preservation.
 
-xLaDe is a Linux command-line orchestration framework for the Lean 4 proof assistant.
-It sits strictly above Lean 4 and manages proof reproducibility, semantic auditing, toolchain bisection, fragility prediction, and archival preservation without modifying wrapped Lean 4 projects or Lean's trusted kernel.
+It operates strictly above `elan`, `lake`, `lean`, `leanchecker`, and external `lean4export` typecheckers without mutating wrapped Lean 4 repositories or altering Lean's trusted kernel.
 
 ---
 
-## Core idea
+## Core design principles
 
-Normally, Lean 4 projects are verified directly with `lake build`, which returns exit code 0 if surface elaboration and typechecking succeed under the active environment.
-As Lean 4 and upstream libraries evolve, surface scripts break (proof mortality), or builds succeed while theorem statements or axiom footprints drift silently.
+Standard Lean 4 workflows rely on `lake build` returning exit code `0`. As Lean 4's elaborator, tactic automation, and standard library evolve across releases, surface proof scripts decay (proof mortality), or builds exit `0` while theorem statements or transitive axiom footprints silently shift (Type-IV drift).
 
-xLaDe solves these ecosystem-level problems non-invasively from outside the wrapped project:
+xLaDe addresses these failure modes externally across five assurance pillars:
 
-- Environment snapshots capture exact `lean-toolchain` identifiers, `lake-manifest.json` package graphs, `lakefile` digests, host ABI details, and Git revisions into immutable atomic records.
-- Semantic Proof Capsules (`xlade/core/audit.py`) inspect compiled `.olean` modules externally through `lake env lean` and replay declarations through `leanchecker` to record canonical theorem statement hashes and transitive axiom footprints (`propext`, `Classical.choice`, `Quot.sound`, `sorryAx`, `Lean.ofReduceBool`, custom axioms, `@[extern]`, and `unsafe`).
-- Ephemeral Virtual Sysroot Overlays (`xlade/core/shim.py`) inject external `-Dweak.*` compiler options and salted `LEAN_GITHASH` trace keys through `ELAN_TOOLCHAIN` without editing a single byte of the wrapped project or `~/.elan`.
-- Iterated Toolchain Bisection (`xlade/core/bisect.py`) binary-searches ordered Lean releases in $O(k \log N)$ steps, classifies failures into an 8-class Proof Decay Taxonomy (`xlade/core/taxonomy.py`), and automatically recovers Type-II option-recoverable breakages.
-- Perturbation Fragility Analysis (`xlade/core/fragility.py`) combines static tactic-brittleness scanning with non-invasive Virtual Sysroot chaos probes to compute a Proof Fragility Index (PFI) in $[0, 1]$.
+1. Atomic environment snapshots and portable bundles (`xlade/core/environment.py`, `runs.py`, `restore.py`, `bundle.py`): Captures exact `lean-toolchain` tags, `lake-manifest.json` commit graphs, `lakefile` SHA-256 digests, host `glibc` ABI context, and Git revisions into crash-safe atomic records and path-sanitized `.tar` archives (`run.json`, `project.bundle`, `capsule.json`, `terms.ndjson.gz`).
+2. Non-invasive semantic proof capsules (`xlade/core/audit.py`): Executes temporary environment probes in `/tmp` via `lake env lean --run` and replays `.olean` modules through `leanchecker` to verify hygiene-normalized statement SHA-256 digests and exact transitive axiom, FFI, and `unsafe` footprints (including per-declaration `._native.native_decide.*` compiler-reflection axioms).
+3. Ephemeral virtual sysroots and iterated shim-bisection (`xlade/core/shim.py`, `taxonomy.py`, `bisect.py`): Materializes zero-copy Virtual Sysroots in `/tmp` routing Linux `/proc/self/exe` through a `-Dweak.*` flag wrapper with flag-salted `LEAN_GITHASH` keys, powering $O(k \log N)$ iterated binary bisection over an 8-class Proof Decay Taxonomy.
+4. Perturbation proof fragility index (`xlade/core/fragility.py`): Pairs a nested-comment- and string-aware static tactic-hazard scanner with Virtual Sysroot chaos stress probes to compute prospective fragility scores ($PFI \in [0, 1]$).
+5. Cross-release `lean4export` 3.1.0 kernel replay (`xlade/core/replay.py`): Serializes transitive safe CIC declaration DAGs across historical and modern Lean 4 toolchains (`v4.16` to `v4.35+`) with `Expr.mdata` canonical payload deduplication, replaying declarations directly into target kernels via `Lean.addDecl` (`overlay`, `bridged` auto-polyfill, and `foundation` `mkEmptyEnvironment 0`) and independent external verifiers (`nanoda_bin` in Rust, `con-ron`, `con-leche`).
 
 ---
 
 ## Architectural diagram
 
 ```
-                      +-----------------------------------------------+
-                      |                   xLaDe CLI                   |
-                      | run | rebuild | diff | check | export | import|
-                      |      audit    |    bisect    |   fragility    |
-                      +-----------------------+-----------------------+
-                                              |
-                +-----------------------------+-----------------------------+
-                |                             |                             |
-                v                             v                             v
-    +-----------------------+     +-----------------------+     +-----------------------+
-    |  Snapshot & Bundles   |     | Virtual Sysroot Shims |     |  Semantic Audit Probe |
-    | .xlade/runs/*.json    |     | ELAN_TOOLCHAIN=<vroot>|     |  lake env leanchecker |
-    | project.bundle        |     | LEAN_GITHASH salted   |     |  axiom & type SHA-256 |
-    | capsule.json          |     | -Dweak.* injection    |     |  Type-IV drift check  |
-    +-----------+-----------+     +-----------+-----------+     +-----------+-----------+
-                |                             |                             |
-                +-----------------------------+-----------------------------+
-                                              |
-                                  non-invasive boundary
-                           (project source tree never mutated)
-                                              |
-                                              v
-                      +-----------------------------------------------+
-                      |         Wrapped Lean 4 Project & Lake         |
-                      |            Immutable Lean 4 Kernel            |
-                      +-----------------------------------------------+
+                 +-------------------------------------------------------------------+
+                 |                     xLaDe CLI & Public Python SDK                 |
+                 |  init | mode | list | run | rebuild | diff | check | doctor |clean|
+                 |       audit  |  bisect  |  fragility  |  replay  | export | import|
+                 +---------------------------------+---------------------------------+
+                                                   |
+           +-------------------+-------------------+-------------------+-------------------+
+           |                   |                   |                   |                   |
+           v                   v                   v                   v                   v
+  +-----------------+ +-----------------+ +-----------------+ +-----------------+ +-----------------+
+  | 1. Snapshots &  | | 2. Semantic     | | 3. Bisect &     | | 4. Chaos        | | 5. Kernel Term  |
+  |    Run Bundles  | |    Audit Probe  | |    Virtual      | |    Fragility    | |    Replay       |
+  | .xlade/runs/    | | .olean graph    | |    Sysroots     | | Static lexer +  | | lean4export 3.1 |
+  | project.bundle  | | axiom & stmt    | | /proc/self/exe  | | Virtual Sysroot | | overlay/bridged/|
+  | terms.ndjson.gz | | SHA-256 + check | | salted GITHASH  | | stress clamps   | | foundation+Rust |
+  +--------+--------+ +--------+--------+ +--------+--------+ +--------+--------+ +--------+--------+
+           |                   |                   |                   |                   |
+           +-------------------+-------------------+-------------------+-------------------+
+                                                   |
+                                 observational non-interference boundary
+                          (target Lean 4 source trees are never edited or mutated)
+                                                   |
+                                                   v
+                 +-------------------------------------------------------------------+
+                 |       Unmodified External Lean 4 Repository or Experiment         |
+                 |    elan -> lake -> Lean 4 Kernel + leanchecker + Rust nanoda      |
+                 +-------------------------------------------------------------------+
 ```
 
 ---
 
-## Major components of xLaDe
+## Layer breakdown (`v2.3.0`)
 
-We explain the components with respect to the v2.2.0 implementation.
-
-1. CLI layer
-2. Core assurance and reproducibility layer
-3. Experiment and formal specification layer
-4. Tooling layer
-5. Workflow and verification layer
-6. Docs and security layer
+1. Public Python SDK (`xlade/__init__.py`, `xlade/py.typed`): Exports typed assurance functions for programmatic integration in notebooks, benchmarks, and CI gates.
+2. CLI Layer (`xlade/cli/`, `bin/xlade`): Fifteen focused subcommand modules supporting both governed workspace `<experiment-id>` targets and direct standalone Lean 4 `<project-dir>` paths, with structured `--json` modes for automation.
+3. Core Layer (`xlade/core/`): Fourteen modules (`atomic`, `audit`, `bisect`, `bundle`, `environment`, `fragility`, `lean`, `metrics`, `replay`, `restore`, `runs`, `shim`, `taxonomy`, `workspace`) implementing crash-safe persistence, isolated ephemeral `/tmp` builds, and multi-kernel verification.
+4. Experiment and Specification Layer (`experiments/`, `scripts/experiments/`): Governed research developments (`EXP-001` through `EXP-007`, up to 38,585 LOC in Tao's Analysis I) plus `EXP-008` (`XladeSpec.lean`), a 660-line zero-`sorry` Lean 4 specification proving the internal consistency of xLaDe's lifecycle calculus, non-monotone bisection, 3-tier DAG replay, and workspace non-interference.
+5. Tooling Layer (`tools/`): Decoupled helper packages including SQLite-backed Lean 4 compiler diagnostic humanization (`tools/errors/`) and Lean-aware source inspection (`tools/files_extraction/`).
+6. Verification and Security Layer (`tests/`, `.github/workflows/`, `security/`): Four-layer automated test suite (`unit`, `integration`, `system`, `static`) running in throwaway `HOME` environments, SHA-pinned CI workflows, and signed release provenance.
 
 ---
 
-## CLI Layer
-
-It includes `xlade/cli/` and `bin/xlade`.
-`xlade/` is pip-installable, while `bin/` supports direct manual invocation.
-
-Each command lives in its own focused module:
-
-- `init` and `clean` initialise and retract workspace state
-- `mode` switches between `onboarding`, `experimental`, and `stable` governance modes
-- `list` discovers experiments and recorded run histories
-- `run` executes an experiment and atomically records its snapshot (and optional `--audit` capsule)
-- `rebuild` recreates a recorded environment (`--restore` builds an isolated historical checkout)
-- `diff` compares environment, host, and semantic axiom/statement capsules across two runs
-- `check` evaluates an experiment across a list of toolchains
-- `audit` performs non-invasive kernel replay and transitive axiom-footprint verification
-- `bisect` runs $O(k \log N)$ iterated toolchain bisection with zero-edit compatibility shims
-- `fragility` computes the static and chaos-perturbation Proof Fragility Index (PFI)
-- `export` and `import` transfer portable `.tar` run bundles (`run.json`, `project.bundle`, `capsule.json`)
-- `doctor` diagnoses dependencies, workspace state, and run records
-
----
-
-## Core Assurance and Reproducibility Layer
-
-It lives in `xlade/core/`:
-
-- `atomic.py` provides crash-safe atomic file writes
-- `environment.py` captures and diffs project toolchains, manifests, lakefiles, revisions, and host libc/ABI
-- `runs.py` and `metrics.py` manage immutable run records and structured execution history
-- `restore.py` and `bundle.py` reconstruct isolated Git revisions and portable tar archives
-- `lean.py` wraps `lean`, `lake`, and `elan` subprocess execution
-- `audit.py` extracts compiled declaration graphs, statement digests, transitive axioms, and `leanchecker` verdicts
-- `taxonomy.py` classifies Lean compiler diagnostics into 8 formal proof-decay categories
-- `shim.py` constructs Ephemeral Virtual Sysroot Overlays for zero-edit `-D` compiler flag injection
-- `bisect.py` implements iterated binary toolchain bisection across monotone and non-monotone transitions
-- `fragility.py` scores static tactic brittleness and dynamic perturbation survival
-
----
-
-## Experiment and Formal Specification Layer
-
-It includes `experiments/`, `projects/`, and `scripts/experiments/`.
-Experiments are governed research artifacts described by `experiment.toml` against `experiments/experiment.schema.toml`.
-
-Experiments include both external wrapped Lean 4 repositories (`EXP-004` minimal arithmetic proofs, `EXP-005` 32-module `lean4-courses`, `EXP-006` Terence Tao's 8,310-job `Analysis I` with Mathlib, `EXP-007` propositional logic) and native `lean-policy` specifications (`EXP-001` proof review and `EXP-008` `XladeSpec.lean`, which mechanically proves xLaDe's 4-class Proof Mortality Calculus, bisection soundness, and workspace observational non-interference in Lean 4 with zero `sorry`s).
-
----
-
-## Tooling Layer
-
-It includes `metrics/`, `modes/`, and `tools/` (such as `tools/errors/` SQLite-backed Lean diagnostic humanization and `tools/files_extraction/`).
-Tools remain decoupled from core orchestration so experiments only pay for capabilities they use.
-
----
-
-## Workflow and Verification Layer
-
-It includes `.github/workflows/`, `tests/`, and `scripts/extra/`.
-
-Tests live in `tests/` and are split into four layers, each running inside an isolated throwaway `HOME`:
-
-- `unit/` tests individual core, CLI, and tool modules in isolation
-- `integration/` tests multi-module workflows against real files, SQLite, and Git repositories
-- `system/` runs the real `xlade` CLI and real `elan`/`lake`/`leanchecker` toolchains end-to-end
-- `static/` verifies pinned commit SHAs and permissions in CI workflows, experiment schema conformance, and cross-file version/documentation consistency
-
----
-
-## Docs and Security Layer
-
-It includes `security/`, `docs/`, `README.md`, and `LICENSE`.
-`security/` documents the trust model, threat model, security policy, and Decentralised Common Vulnerabilities and Exposures (DCVEs).
-
----

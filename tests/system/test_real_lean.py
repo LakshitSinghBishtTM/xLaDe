@@ -275,3 +275,116 @@ def test_fragility_runs_virtual_sysroot_chaos_probes_without_touching_project(ti
     assert "Proof Fragility Index (PFI):" in frag.stdout
     assert git(project, "rev-parse", "HEAD") == head_before
     assert git(project, "status", "--porcelain") == ""
+
+
+def test_cross_version_kernel_replay_resurrects_type_i_surface_broken_proof(tiny, xlade, tmp_path):
+    """
+    A tactic script that compiles under v4.29.0 (`simp only [Bool.and_eq_true]`
+    making no progress -> warning in v4.29.0) fails `lake build` under v4.35.0
+    (`error: simp made no progress`), yet `xlade replay` exports the raw CIC
+    proof term from v4.29.0 and verifies it directly inside v4.35.0's kernel!
+    """
+    import json as _json
+
+    target_dir = os.path.join(ELAN_HOME, "toolchains", "leanprover--lean4---v4.35.0")
+    if not os.path.isdir(target_dir):
+        pytest.skip("leanprover/lean4:v4.35.0 is not installed in ELAN_HOME")
+
+    root, project = tiny
+    type_i_source = (
+        "theorem survived_in_kernel (xs : List Bool)\n"
+        "    (h : xs.all (fun x => let y := x; y && true) = true)\n"
+        "    (b : Bool) (hb : b ∈ xs) : b = true := by\n"
+        "  simp only [Bool.and_eq_true, List.all_eq_true] at h\n"
+        "  have h2 := h b hb\n"
+        "  simp only [Bool.and_eq_true] at h2\n"
+        "  exact h2.1\n"
+    )
+    commit_source(project, type_i_source, "simp tactic broken on v4.35 surface elaborator")
+    assert xlade("run", "exp-tiny").returncode == ExitCode.OK
+
+    res = xlade(
+        "replay",
+        "exp-tiny",
+        "--from",
+        "v4.29.0",
+        "--to",
+        "v4.35.0",
+        "--external",
+        "--json",
+    )
+    assert res.returncode == ExitCode.OK, res.stdout + res.stderr
+    data = _json.loads(res.stdout)
+    assert data["target_surface_builds"] is False
+    assert data["modes"]["overlay"]["passed"] is True
+    assert data["modes"]["bridged"]["passed"] is True
+    assert data["modes"]["foundation"]["passed"] is True
+    assert data["mortality_diagnosis"].startswith("Type-I")
+    if data["external_checkers"].get("nanoda_rust", {}).get("available"):
+        assert data["external_checkers"]["nanoda_rust"]["passed"] is True
+
+    # Also verify `xlade export --capsule --terms` -> `xlade import` -> `xlade replay --archive`
+    (run_id,) = run_ids(root)
+    tar_file = tmp_path / "with_terms.tar"
+    exp_out = xlade("export", run_id, str(tar_file), "--capsule", "--terms")
+    assert exp_out.returncode == ExitCode.OK, exp_out.stdout
+
+    elsewhere = tmp_path / "elsewhere_replay"
+    elsewhere.mkdir()
+    make_workspace(elsewhere, xlade, with_project=False)
+    imp_out = xlade("import", str(tar_file), cwd=elsewhere)
+    assert imp_out.returncode == ExitCode.OK, imp_out.stdout
+
+    archived_terms = elsewhere / ".xlade" / "terms" / f"{run_id}.ndjson.gz"
+    assert archived_terms.is_file()
+    rep_arch = xlade(
+        "replay",
+        "--archive",
+        str(archived_terms),
+        "--to",
+        "v4.35.0",
+        "--mode",
+        "overlay",
+        cwd=elsewhere,
+    )
+    assert rep_arch.returncode == ExitCode.OK, rep_arch.stdout
+    assert "Status: verified" in rep_arch.stdout
+
+    rep_by_run = xlade(
+        "replay",
+        "--run",
+        run_id,
+        "--to",
+        "v4.35.0",
+        "--mode",
+        "overlay",
+        cwd=elsewhere,
+    )
+    assert rep_by_run.returncode == ExitCode.OK, rep_by_run.stdout
+    assert "Status: verified" in rep_by_run.stdout
+
+
+def test_standalone_lean_directory_audits_and_profiles_fragility_without_workspace_init(xlade, tmp_path):
+    import json as _json
+
+    standalone = tmp_path / "standalone_real_pkg"
+    standalone.mkdir()
+    (standalone / "lean-toolchain").write_text(TOOLCHAIN + "\n")
+    # Omit `defaultTargets` deliberately to verify automatic `[[lean_lib]]` target building
+    (standalone / "lakefile.toml").write_text('name = "standalone_real_pkg"\n\n[[lean_lib]]\nname = "Solo"\n')
+    (standalone / "Solo.lean").write_text("theorem solo_refl (k : Nat) : k + 0 = k := rfl\n")
+
+    aud = xlade("audit", str(standalone), "--json", cwd=tmp_path)
+    assert aud.returncode == ExitCode.OK, aud.stdout + aud.stderr
+    capsule = _json.loads(aud.stdout)
+    assert capsule["sound"] is True
+    assert capsule["counts"]["user_theorems"] == 1
+    assert "Solo" in capsule["modules"]
+    assert not (standalone / ".xlade").exists()
+    assert not (tmp_path / ".xlade").exists()
+
+    frag = xlade("fragility", str(standalone), "--static-only", "--json", cwd=tmp_path)
+    assert frag.returncode == ExitCode.OK, frag.stdout + frag.stderr
+    f_data = _json.loads(frag.stdout)
+    assert f_data["declarations"] == 1
+    assert f_data["risk_tier"] == "LOW"

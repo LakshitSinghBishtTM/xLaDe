@@ -4,7 +4,7 @@ import shutil
 SEP = "-" * 100
 
 
-def run():
+def run(local_only=False):
     project_local = ".xlade"
     global_state = os.path.join(os.path.expanduser("~"), ".xlade")
 
@@ -23,17 +23,21 @@ def run():
         not_found.append(".xlade/")
 
     # Global state
-    if os.path.isdir(global_state):
-        shutil.rmtree(global_state)
-        deleted.append("~/.xlade/  (mode)")
-    else:
-        not_found.append("~/.xlade/")
+    if not local_only:
+        if os.path.isdir(global_state):
+            shutil.rmtree(global_state)
+            deleted.append("~/.xlade/  (mode)")
+        else:
+            not_found.append("~/.xlade/")
 
     for item in deleted:
         print(f"  [deleted]  {item}")
 
     for item in not_found:
         print(f"  [skip]     {item} not found")
+
+    if local_only:
+        print("  [keep]     ~/.xlade/  (preserved by --local)")
 
     print(f"  {SEP}")
 

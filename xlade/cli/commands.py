@@ -15,10 +15,11 @@ from xlade.cli import (
     list_runs,
     mode,
     rebuild,
+    replay,
     run,
 )
 from xlade.cli.exitcodes import ExitCode
-from xlade.core import workspace
+from xlade.core import environment, workspace
 
 
 def _code(result):
@@ -92,39 +93,50 @@ def cmd_rebuild(args):
 
 
 def cmd_check(args):
-    if len(args) < 2:
+    as_json = "--json" in args
+    rest = [a for a in args if a != "--json"]
+    if len(rest) < 2:
         return usage(
-            "xlade check <experiment-id> <toolchain>...",
-            tip="A toolchain looks like v4.29.0 or leanprover/lean4:v4.29.0.",
+            "xlade check <experiment-id> <toolchain>... [--json]",
+            tip="Pass an experiment id or a Lean 4 project directory, followed by toolchains (e.g. v4.29.0).",
         )
+    target_arg = environment.normalize_target_before_enter(rest[0])
     workspace.enter()
-    return _code(check.run(args[0], args[1:]))
+    kwargs = {"as_json": True} if as_json else {}
+    return _code(check.run(target_arg, rest[1:], **kwargs))
 
 
 def cmd_diff(args):
-    if len(args) != 2:
+    as_json = "--json" in args
+    rest = [a for a in args if a != "--json"]
+    if len(rest) != 2:
         return usage(
-            "xlade diff <run-a> <run-b>",
+            "xlade diff <run-a> <run-b> [--json]",
             tip="Run 'xlade list runs' to see recorded runs.",
         )
     workspace.enter()
-    return _code(diff.run(args[0], args[1]))
+    kwargs = {"as_json": True} if as_json else {}
+    return _code(diff.run(rest[0], rest[1], **kwargs))
 
 
 def cmd_export(args):
     include_capsule = "--capsule" in args
-    rest = [a for a in args if a != "--capsule"]
+    include_terms = "--terms" in args
+    rest = [a for a in args if a not in ("--capsule", "--terms")]
     if not 1 <= len(rest) <= 2:
         return usage(
-            "xlade export <run-id> [file] [--capsule]",
+            "xlade export <run-id> [file] [--capsule] [--terms]",
             tip="Run 'xlade list runs' to see recorded runs.",
         )
     # Entering the workspace changes directory, so file names are made absolute first.
     target = os.path.abspath(rest[1]) if len(rest) == 2 else None
     workspace.enter()
+    kwargs = {}
     if include_capsule:
-        return _code(export_run.run(rest[0], target, include_capsule=True))
-    return _code(export_run.run(rest[0], target))
+        kwargs["include_capsule"] = True
+    if include_terms:
+        kwargs["include_terms"] = True
+    return _code(export_run.run(rest[0], target, **kwargs))
 
 
 def cmd_import(args):
@@ -155,11 +167,12 @@ def cmd_audit(args):
             idx += 1
     if len(positional) != 1:
         return usage(
-            "xlade audit <experiment-id> [--fresh] [--toolchain <tc>] [--json]",
+            "xlade audit (<experiment-id> | <project-dir>) [--fresh] [--toolchain <tc>] [--json]",
             tip="Audits compiled theorems, transitive axioms, and leanchecker replay.",
         )
+    target_arg = environment.normalize_target_before_enter(positional[0])
     workspace.enter()
-    return _code(audit.run(positional[0], fresh=fresh, toolchain=toolchain, as_json=as_json))
+    return _code(audit.run(target_arg, fresh=fresh, toolchain=toolchain, as_json=as_json))
 
 
 def cmd_bisect(args):
@@ -168,11 +181,12 @@ def cmd_bisect(args):
     positional = [a for a in args if a not in ("--no-shim", "--json")]
     if len(positional) < 3:
         return usage(
-            "xlade bisect <experiment-id> <toolchain-good> <toolchain-bad>... [--no-shim] [--json]",
-            tip="Provide an experiment id followed by at least 2 ordered toolchains.",
+            "xlade bisect (<experiment-id> | <project-dir>) <toolchain-good> <toolchain-bad>... [--no-shim] [--json]",
+            tip="Provide an experiment id or Lean project path followed by at least 2 ordered toolchains.",
         )
+    target_arg = environment.normalize_target_before_enter(positional[0])
     workspace.enter()
-    return _code(bisect.run(positional[0], positional[1:], try_shims=not no_shim, as_json=as_json))
+    return _code(bisect.run(target_arg, positional[1:], try_shims=not no_shim, as_json=as_json))
 
 
 def cmd_fragility(args):
@@ -195,19 +209,92 @@ def cmd_fragility(args):
             idx += 1
     if len(positional) != 1:
         return usage(
-            "xlade fragility <experiment-id> [--static-only] [--toolchain <tc>] [--json]",
+            "xlade fragility (<experiment-id> | <project-dir>) [--static-only] [--toolchain <tc>] [--json]",
             tip="Computes the static + chaos perturbation Proof Fragility Index (PFI).",
         )
+    target_arg = environment.normalize_target_before_enter(positional[0])
     workspace.enter()
-    return _code(fragility.run(positional[0], static_only=static_only, toolchain=toolchain, as_json=as_json))
+    return _code(fragility.run(target_arg, static_only=static_only, toolchain=toolchain, as_json=as_json))
+
+
+def cmd_replay(args):
+    run_external = "--external" in args
+    as_json = "--json" in args
+    source_tc = None
+    target_tc = None
+    mode_arg = "all"
+    save_path = None
+    archive_path = None
+    run_id = None
+    positional = []
+    idx = 0
+    syntax = (
+        "xlade replay (<experiment-id> | <project-dir> | --archive <file> | --run <run-id>) "
+        "[--from <tc>] [--to <tc>] [--mode <overlay|bridged|foundation|all>] "
+        "[--save <file>] [--external] [--json]"
+    )
+    while idx < len(args):
+        token = args[idx]
+        if token in ("--external", "--json"):
+            idx += 1
+        elif token in ("--from", "--to", "--mode", "--save", "--archive", "--run"):
+            if idx + 1 >= len(args):
+                return usage(syntax)
+            val = args[idx + 1]
+            if token == "--from":
+                source_tc = val
+            elif token == "--to":
+                target_tc = val
+            elif token == "--mode":
+                mode_arg = val
+            elif token == "--save":
+                save_path = os.path.abspath(val)
+            elif token == "--archive":
+                archive_path = os.path.abspath(val)
+            elif token == "--run":
+                run_id = val
+            idx += 2
+        else:
+            positional.append(token)
+            idx += 1
+
+    sources_chosen = (1 if archive_path is not None else 0) + (1 if run_id is not None else 0) + len(positional)
+    if sources_chosen != 1:
+        return usage(
+            syntax,
+            tip="Exports lean4export 3.1.0 CIC proof terms and replays them directly in a target kernel.",
+        )
+
+    exp_id = environment.normalize_target_before_enter(positional[0]) if positional else None
+    workspace.enter()
+    extra_kwargs = {"run_id": run_id} if run_id is not None else {}
+    return _code(
+        replay.run(
+            exp_id=exp_id,
+            source_toolchain=source_tc,
+            target_toolchain=target_tc,
+            mode=mode_arg,
+            run_external=run_external,
+            save_path=save_path,
+            archive_path=archive_path,
+            as_json=as_json,
+            **extra_kwargs,
+        )
+    )
 
 
 def cmd_doctor(args):
+    as_json = "--json" in args
     workspace.enter()
+    if as_json:
+        return _code(doctor.run(as_json=True))
     return _code(doctor.run())
 
 
 def cmd_clean(args):
+    local_only = "--local" in args
+    if local_only:
+        return _code(clean.run(local_only=True))
     return _code(clean.run())
 
 
@@ -222,6 +309,7 @@ COMMANDS = {
     "audit": cmd_audit,
     "bisect": cmd_bisect,
     "fragility": cmd_fragility,
+    "replay": cmd_replay,
     "export": cmd_export,
     "import": cmd_import,
     "doctor": cmd_doctor,

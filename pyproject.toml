@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xlade"
-version = "2.2.0"
+version = "2.3.0"
 description = "eXperimental Lean 4 advanced Development ecosystem"
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -39,6 +39,7 @@ where = ["."]
 include = ["xlade*", "tools*"]
 
 [tool.setuptools.package-data]
+"xlade" = ["py.typed"]
 "tools.errors" = ["*.sql", "*.sqlite3"]
 
 [tool.pytest.ini_options]

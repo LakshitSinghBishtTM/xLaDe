@@ -1,35 +1,22 @@
-# Limitations
+# limitations
 
-This document describes the limitations of xLaDe. 
-They are of two types --- 
-
-1. Current limitations
-2. Overall limitations
+This document summarizes the scope boundaries and limitations of xLaDe `v2.3.0`.
 
 ---
 
-## Current Limitations
+## Platform and environment scope
 
-- Still in developmental stage, many directories not completely developed
-- No automation support in experiments, CLI switching Lean, etc.
-- No parallel experiment execution
-- No compatibility warnings
-- No experiment versioning/upgrading
-- No AI integration
+- POSIX Linux focus: Ephemeral Virtual Sysroot Overlays route Lake's `/proc/self/exe` sysroot discovery via hardlinked binaries and POSIX shell wrappers. Native Windows and macOS behavior is not claimed.
+- Python 3.14+ runtime: xLaDe targets Python `>=3.14` and relies solely on the Python standard library at runtime.
+- External toolchain delegation: xLaDe orchestrates `elan`, `lake`, `lean`, `leanchecker`, and optional external checkers (`nanoda_bin`, `con-ron`, `con-leche`); it does not fork or modify Lean 4 itself.
 
 ---
 
-## Overall Limitations
+## Technical boundaries
 
-- No backward compatibility
-- No multi-prover support
-
----
-
-## Not a Limitation
-
-- Only Linux supported
-- No GUI
-- No support for python 3.13 or earlier
+- Kernel term replay vs. interactive `.lean` source repair: `xlade replay` verifies that compiled Calculus of Inductive Constructions (CIC) proof terms remain logically valid in a newer Lean 4 kernel (`overlay`, `bridged` auto-polyfilling, and `foundation` `mkEmptyEnvironment 0`), certifying logical validity and preserving compiled declarations without rewriting un-elaborated `.lean` tactic scripts for interactive source editing.
+- Lockstep multi-version recompilation of large upstream caches: Rebuilding multi-gigabyte downstream dependents (such as full Mathlib source trees across many historical releases without precompiled `.olean` caches) is bounded by host RAM and upstream cache availability; static fragility profiling and precompiled `.olean` capsule and replay inspection operate without full source rebuilds.
+- Single-prover focus: xLaDe targets the Lean 4 ecosystem; translating exported `foundation` NDJSON closures to cross-prover frameworks (such as Dedukti or Lambdapi) is planned future work.
 
 ---
+

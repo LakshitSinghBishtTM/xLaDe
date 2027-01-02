@@ -19,13 +19,36 @@ def read(relative):
 
 
 def test_the_version_is_the_same_everywhere():
+    import xlade
+
     versions = {
         "pyproject.toml": PYPROJECT["project"]["version"],
         "xlade/cli/main.py": main.VERSION,
+        "xlade/__init__.py": xlade.__version__,
         "docs/version": read("docs/version").strip(),
         "CITATION.cff": re.search(r"^version:\s*'([^']+)'", read("CITATION.cff"), re.MULTILINE).group(1),
+        "lake-manifest.json": re.search(r'"version":\s*"([^"]+)"', read("lake-manifest.json")).group(1),
     }
     assert len(set(versions.values())) == 1, versions
+
+
+def test_the_public_python_sdk_exports_typed_assurance_entrypoints():
+    import xlade
+    import xlade.core
+
+    assert (REPO_ROOT / "xlade" / "py.typed").is_file()
+    assert PYPROJECT["tool"]["setuptools"]["package-data"]["xlade"] == ["py.typed"]
+    assert xlade.__model__ == main.MODEL
+    for symbol in xlade.__all__:
+        assert hasattr(xlade, symbol), f"xlade.{symbol} missing"
+    for symbol in xlade.core.__all__:
+        assert hasattr(xlade.core, symbol), f"xlade.core.{symbol} missing"
+
+
+def test_core_and_cli_module_counts_match_documented_architecture():
+    core_modules = sorted(p.stem for p in (REPO_ROOT / "xlade" / "core").glob("*.py") if p.name != "__init__.py")
+    assert len(core_modules) == 14, core_modules
+    assert len(main.COMMANDS) == 15
 
 
 def test_the_changelog_has_an_entry_for_the_current_version():

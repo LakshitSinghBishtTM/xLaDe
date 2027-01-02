@@ -89,3 +89,34 @@ def test_classify_risk_tier_boundaries(score, tier):
 def test_virtual_sysroot_empty_flags_passes_toolchain_straight_through():
     with shim.virtual_sysroot_env("leanprover/lean4:v4.29.0", ()) as env:
         assert env == {"ELAN_TOOLCHAIN": "leanprover/lean4:v4.29.0"}
+
+
+def test_strip_lean_comments_ignores_nested_block_comments_and_string_literals(tmp_path):
+    (tmp_path / "lean-toolchain").write_text("leanprover/lean4:v4.29.0\n")
+    (tmp_path / "lake-manifest.json").write_text('{"packages": []}\n')
+    (tmp_path / "Nested.lean").write_text(
+        "/- outer comment with simp and sorry\n"
+        "   /- nested comment with theorem fake : False := sorry -/\n"
+        "   still inside outer comment: rename_i x; omega -/\n"
+        'def msg : String := "theorem not_a_decl : True := by simp \\"sorry\\" omega"\n'
+        "theorem real_one (n : Nat) : n = n := rfl\n"
+    )
+    rep = fragility.analyze_static_fragility(str(tmp_path))
+    assert rep["declarations"] == 2  # `def msg` and `theorem real_one`
+    assert rep["markers"]["unconstrained_simp"] == 0
+    assert rep["markers"]["solver_tactics"] == 0
+    assert rep["markers"]["positional_binders"] == 0
+    assert rep["markers"]["proof_gaps"] == 0
+
+
+def test_strip_lean_comments_line_comment_with_block_opener_does_not_swallow_code():
+    source = (
+        "-- line comment mentioning /- block opener without closer\n"
+        "theorem real_gap : True := by\n"
+        "  sorry\n"
+        "-- closing token -/ in a later line comment\n"
+    )
+    stripped = fragility.strip_lean_comments(source)
+    assert stripped.count("\n") == source.count("\n")
+    assert "theorem real_gap" in stripped
+    assert "sorry" in stripped

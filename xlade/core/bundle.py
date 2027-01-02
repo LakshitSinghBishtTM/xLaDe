@@ -22,9 +22,12 @@ import tarfile
 RECORD = "run.json"
 PROJECT = "project.bundle"
 CAPSULE = "capsule.json"
+TERMS = "terms.ndjson.gz"
+TERMS_MANIFEST = "terms.manifest.tsv"
 
 # A run record is a few kilobytes. The limit only stops a hostile bundle from filling memory.
 _MAX_RECORD = 10 * 1024 * 1024
+_MAX_TERMS = 128 * 1024 * 1024
 
 
 class BundleError(Exception):
@@ -36,6 +39,8 @@ def create(
     record: dict,
     project_bundle: str | None = None,
     capsule: dict | None = None,
+    terms_archive: str | None = None,
+    terms_manifest: str | None = None,
 ) -> None:
     """
     Write a bundle to path, which must not exist yet.
@@ -56,6 +61,13 @@ def create(
                 cap_info = tarfile.TarInfo(CAPSULE)
                 cap_info.size = len(cap_bytes)
                 tar.addfile(cap_info, io.BytesIO(cap_bytes))
+            if terms_archive is not None:
+                tar.add(terms_archive, arcname=TERMS, recursive=False)
+            if terms_manifest is not None:
+                man_bytes = terms_manifest.encode("utf-8")
+                man_info = tarfile.TarInfo(TERMS_MANIFEST)
+                man_info.size = len(man_bytes)
+                tar.addfile(man_info, io.BytesIO(man_bytes))
     except FileExistsError:
         raise
     except BaseException:
@@ -64,17 +76,19 @@ def create(
         raise
 
 
-def read(path: str, project_dest: str) -> dict:
+def read(path: str, project_dest: str, terms_dest: str | None = None) -> dict:
     """
     Read a bundle and return its run record.
 
-    If the bundle carries a project it is written to project_dest. Raises
+    If the bundle carries a project it is written to project_dest; if it carries
+    compressed `lean4export` kernel proof terms and `terms_dest` is given, they
+    are written to `terms_dest` (and `<terms_dest>.manifest.tsv`). Raises
     BundleError if the file is not a bundle, and OSError if it cannot be read.
     """
     try:
         with tarfile.open(path, "r:") as tar:
             members = {member.name: member for member in tar.getmembers()}
-            extra = sorted(set(members) - {RECORD, PROJECT, CAPSULE})
+            extra = sorted(set(members) - {RECORD, PROJECT, CAPSULE, TERMS, TERMS_MANIFEST})
             if extra:
                 raise BundleError(f"unexpected file in the bundle: {extra[0]}")
             if RECORD not in members or not members[RECORD].isreg():
@@ -108,6 +122,22 @@ def read(path: str, project_dest: str) -> dict:
                 os.makedirs(os.path.dirname(os.path.abspath(project_dest)), exist_ok=True)
                 with tar.extractfile(project) as source, open(project_dest, "wb") as target:
                     shutil.copyfileobj(source, target)
+
+            terms_member = members.get(TERMS)
+            if terms_member is not None:
+                if not terms_member.isreg() or terms_member.size > _MAX_TERMS:
+                    raise BundleError(f"{TERMS} is not a valid kernel proof-term archive")
+                record["has_kernel_terms"] = True
+                if terms_dest is not None:
+                    os.makedirs(os.path.dirname(os.path.abspath(terms_dest)), exist_ok=True)
+                    with tar.extractfile(terms_member) as source, open(terms_dest, "wb") as target:
+                        shutil.copyfileobj(source, target)
+                    man_member = members.get(TERMS_MANIFEST)
+                    if man_member is not None:
+                        if not man_member.isreg() or man_member.size > _MAX_RECORD:
+                            raise BundleError(f"{TERMS_MANIFEST} is not a valid manifest")
+                        with tar.extractfile(man_member) as msrc, open(f"{terms_dest}.manifest.tsv", "wb") as mdst:
+                            shutil.copyfileobj(msrc, mdst)
     except tarfile.TarError as exc:
         raise BundleError(f"not a run bundle: {exc}") from exc
     return record
